@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""One command for the whole trading day on EGX: day.py.
+
+    python3 trader-egx/day.py                  # picks today's stocks from the morning scan (your T+0 list)
+    python3 trader-egx/day.py COMI ETEL        # or watch the stocks you name
+    python3 trader-egx/day.py --max 5          # watch up to 5 stocks (default 3)
+
+Run it from the day-trader-skill folder, any time before 14:00 Cairo, and
+leave the window open. It:
+
+  1. keeps the Mac awake (macOS caffeinate) until it ends;
+  2. picks the stocks to watch: the ones you name, else today's daily-scan
+     setups that are on your same_day_list (T+0), most traded first, else the
+     most traded T+0 stocks;
+  3. watches them all, bar by bar, for an opening-range breakout and pushes
+     GET READY, then TRIGGERED, to the Mac and your phone. A trigger with no
+     GET READY 5+ minutes before it is LATE and skipped;
+  4. on a good trigger: plans the stop and target (trader-exit), replays it
+     (trader-timemachine), sizes it (trader-budget) and checks it
+     (trader-risk), then pushes the finished ticket to your phone;
+  5. starts the trade alerts (GET READY levels, stop, target, 14:15 warning,
+     14:20 flat-by) and checks them every minute until 14:21, or the close.
+
+It NEVER places an order: you enter the ticket in Telda yourself (or log it
+as paper). A BLOCK from the risk check means no trade: it keeps watching the
+other stocks. One trade a day by default (--trades N).
+
+Ctrl + C stops it at any point. Not financial advice.
+"""
+
+import argparse
+import datetime
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import egx_data as E  # noqa: E402
+
+PY = sys.executable or "python3"
+LEAD_MIN = 5
+
+
+def _load(folder, name):
+    spec = importlib.util.spec_from_file_location("day_" + name, os.path.join(ROOT, folder, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+entry = _load("trader-entry", "entry")
+
+
+def tool(folder, name):
+    return os.path.join(ROOT, folder, name + ".py")
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+# ---------------------------------------------------------------- choosing the stocks
+
+def pick_symbols(names, cfg, daily=None, max_n=3):
+    """The stocks to watch: your names; else today's daily-scan hits on the T+0 list; else the
+    most traded T+0 stocks. daily = {SYM: [(date, close, volume)]} or None. -> (symbols, why)"""
+    t0 = [str(s).upper() for s in (cfg.get("same_day_list") or [])]
+    if names:
+        syms = [E.norm_symbol(n) for n in names]
+        off = [s for s in syms if t0 and s not in t0]
+        return syms[:max(max_n, len(syms))], ("your choice" + (" (not on your T+0 list: %s)" % ", ".join(off)
+                                                               if off else ""))
+    if not daily:
+        return [], "no daily data"
+    scan = _load("trader-scanner", "scan")
+    pool = [s for s in daily if not t0 or s in t0]
+    hits = []
+    liq = []
+    for s in pool:
+        bars = daily[s]
+        if len(bars) < scan.MIN_DAILY_BARS:
+            continue
+        closes = [c for _, c, _ in bars]
+        vols = [v for _, _, v in bars[-10:]]
+        value = closes[-1] * (sum(vols) / float(len(vols)) if vols else 0)
+        if closes[-1] < 1.0 or value <= 0:
+            continue
+        liq.append((value, s))
+        tags, _ = scan.find_setups(closes)
+        if tags and any(t in ("breakout_20d", "bull_flag", "reclaim_ma20") for t in tags):
+            hits.append((value, s, tags))
+    hits.sort(reverse=True)
+    if hits:
+        return [s for _, s, _ in hits[:max_n]], "today's setups: " + ", ".join(
+            "%s (%s)" % (s, ", ".join(t)) for _, s, t in hits[:max_n])
+    liq.sort(reverse=True)
+    return [s for _, s in liq[:max_n]], "no daily setups today: the most traded T+0 stocks"
+
+
+def daily_bars(symbols, now_utc):
+    """Complete daily bars for the T+0 list (TradingView, in batches)."""
+    scan = _load("trader-scanner", "scan")
+    data, failed = scan.fetch_many(list(symbols), "1d", 90)
+    out = {s: scan.daily_bars(ser, now_utc) for s, ser in data.items()}
+    return out, failed
+
+
+# ---------------------------------------------------------------- watching
+
+def live_fetch(symbols, day_today):
+    """{SYM: parsed chart} for today, one connection; failures reported."""
+    n = E.bars_for_days("5m", 1)
+    r = E.chart(symbols, "5m", n)
+    out = {}
+    for s, ser in r["ok"].items():
+        out[s] = entry.parse_chart(json.dumps(E.to_chart_json(ser)), s)
+    return out, r["errors"]
+
+
+def offline_fetch(folder):
+    def fetch(symbols, day_today):
+        out, errs = {}, {}
+        for s in symbols:
+            try:
+                out[s] = entry.get_chart(s, "5m", offline=folder)
+            except entry.EntryError as e:
+                errs[s] = str(e)
+        return out, errs
+    return fetch
+
+
+def watch(symbols, fetch, clock, sleep, notify, cfg, every=30):
+    """Watch every symbol until one triggers with a GET READY 5+ minutes before it.
+    -> (symbol, result) or (None, reason)"""
+    opts = {"cfg": entry.read_config(None) if not cfg else _entry_cfg(cfg), "near_pct": entry.NEAR_PCT}
+    warned, dead, said = {}, set(), set()
+    while True:
+        now = clock()
+        local = E.to_cairo(now)
+        day = local.date()
+        sess = E.session(day)
+        if not sess:
+            return None, "EGX is closed today (%s)" % E.trading_day(day)[1]
+        cutoff = datetime.datetime.combine(day, entry.parse_hhmm(opts["cfg"]["no_entries_after"], "cutoff"))
+        if local >= cutoff:
+            return None, "no good trigger by %s, the last time for a new entry" % cutoff.strftime("%H:%M")
+        live = [s for s in symbols if s not in dead]
+        if not live:
+            return None, "every stock was skipped today"
+        open_dt = datetime.datetime.combine(day, sess[0])
+        if local < open_dt + datetime.timedelta(minutes=15):
+            if "wait" not in said:
+                said.add("wait")
+                say("%s Cairo  watching %s; the opening range is set at 10:15 (GET READY can come then), the "
+                    "first trigger at 10:20 or later." % (local.strftime("%H:%M"), ", ".join(live)))
+            sleep(max(1, min(60, (E.cairo_to_utc(open_dt + datetime.timedelta(minutes=15)) - now).total_seconds())))
+            continue
+        charts, errs = fetch(live, day)
+        for s, e in errs.items():
+            if ("err", s) not in said:
+                said.add(("err", s))
+                say("%s: could not read bars: %s" % (s, e))
+        for s in live:
+            ch = charts.get(s)
+            if not ch:
+                continue
+            res = entry.evaluate(ch, now, **opts)
+            if res["status"] == "get-ready" and s not in warned:
+                warned[s] = now
+                g = res["get_ready"]
+                msg = "%s within %.2f%% of %s: open Telda and get the ticket ready." % (s, g["gap_pct"], g["level"])
+                say("%s Cairo  GET READY  %s" % (local.strftime("%H:%M"), msg))
+                notify("EGX GET READY %s" % s, msg, False)
+            elif res["status"] == "triggered":
+                lead = (now - warned[s]).total_seconds() / 60.0 if s in warned else None
+                if lead is None or lead < LEAD_MIN or res.get("minutes_since", 0) > 5:
+                    dead.add(s)
+                    msg = "%s triggered at %s (%s) without a %d-minute warning: LATE, skipped." % (
+                        s, res["trigger"]["time"], res["trigger"]["price"], LEAD_MIN)
+                    say("%s Cairo  %s" % (local.strftime("%H:%M"), msg))
+                    notify("EGX LATE %s" % s, msg, False)
+                    continue
+                return s, res
+            elif res["status"] in ("expired", "no-data") and res.get("phase") in ("after-cutoff", "after-close",
+                                                                                  "closed"):
+                dead.add(s)
+        sleep(every)
+
+
+def _entry_cfg(cfg):
+    c = dict(entry.DEFAULTS)
+    for k in entry.DEFAULTS:
+        if cfg.get(k):
+            c[k] = cfg[k]
+    return c
+
+
+# ---------------------------------------------------------------- the trade steps
+
+def run(args, label):
+    """Run one tool, print its output, return (exit code, output)."""
+    p = subprocess.run([PY] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    out = p.stdout or ""
+    say("---- %s" % label)
+    say(out.rstrip())
+    return p.returncode, out
+
+
+def trade_steps(sym, res, now, cfg_path, target, now_text=None, replay=True, offline=None):
+    """Plan, replay, size and check the trade. -> (passed, ticket summary)"""
+    td = "trader"
+    entry_path = os.path.join(td, "entry.json")
+    entry.write_json(entry_path, entry.entry_doc(res, now))
+    nowarg = ["--now", now_text] if now_text else []
+    code, _ = run([tool("trader-exit", "exit"), "plan", "--from", entry_path, "--target", target, "--config", cfg_path,
+                   "--write", os.path.join(td, "plan.json")] + nowarg, "stop and target")
+    if code:
+        return False, "the exit plan was refused (see above)"
+    with open(os.path.join(td, "plan.json"), encoding="utf-8") as fh:
+        plan = json.load(fh)
+    verdict = ""
+    if replay:
+        code, out = run([tool("trader-timemachine", "timemachine"), "run", "--plan", os.path.join(td, "plan.json"),
+                         "--until", plan.get("flat_by") or "14:20"] + nowarg + (["--offline", offline] if offline else []),
+                        "the odds (Time Machine)")
+        for line in out.splitlines():
+            if line.startswith(("Close to", "Leans", "Strongly", "No replay")):
+                verdict = line
+    code, _ = run([tool("trader-budget", "size"), "--plan", os.path.join(td, "plan.json"), "--config", cfg_path,
+                   "--write", os.path.join(td, "orders.json")] + nowarg, "size")
+    if code:
+        return False, "no order: the size was refused (see above)"
+    code, out = run([tool("trader-risk", "check"), "--orders", os.path.join(td, "orders.json"), "--config", cfg_path]
+                    + nowarg, "risk check")
+    if code:
+        reasons = [ln.strip() for ln in out.splitlines() if ln.strip().startswith(("BLOCK", "-", "loss", "window",
+                                                                                   "same-day", "daily", "trades"))]
+        return False, "BLOCKED by your limits: " + " ".join(reasons[:3])
+    run([tool("trader-broker", "ticket"), "show", "--orders", os.path.join(td, "orders.json"), "--config", cfg_path]
+        + nowarg, "your ticket")
+    with open(os.path.join(td, "orders.json"), encoding="utf-8") as fh:
+        o = json.load(fh)["orders"][0]
+    summary = "BUY %s %s %s, stop %s, target %s, sell by %s.%s" % (
+        o["qty"], sym, "at market" if o["type"] == "market" else "limit " + o.get("limit_price", ""),
+        o["stop_loss_stop_price"], o["take_profit_limit_price"], plan.get("flat_by") or "14:20",
+        (" " + verdict) if verdict else "")
+    return True, summary
+
+
+def alert_loop(clock, sleep, cfg_path, until_local, offline=None, now_text=None):
+    """trader-alerts every minute until until_local (Cairo)."""
+    run([tool("trader-alerts", "alerts"), "add", "--from-plan", "--plan", os.path.join("trader", "plan.json"),
+         "--config", cfg_path], "trade alerts set")
+    while True:
+        now = clock()
+        if E.to_cairo(now) >= until_local:
+            say("%s Cairo  the session is over for this trade. Record your fills: ticket.py fill." %
+                E.to_cairo(now).strftime("%H:%M"))
+            return
+        args = [tool("trader-alerts", "alerts"), "check", "--config", cfg_path, "--now",
+                E.to_cairo(now).strftime("%Y-%m-%d %H:%M")]
+        if offline:
+            args += ["--offline", offline]
+        p = subprocess.run([PY] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        for line in (p.stdout or "").splitlines():
+            if line.startswith(("ALERT", "note:", "error:")):
+                say("%s Cairo  %s" % (E.to_cairo(now).strftime("%H:%M"), line))
+        sleep(60)
+
+
+# ---------------------------------------------------------------- main
+
+def keep_awake():
+    if sys.platform == "darwin":
+        try:
+            return subprocess.Popen(["caffeinate", "-dimsw", str(os.getpid())])
+        except OSError:
+            return None
+    return None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="The whole EGX trading day in one command (never places orders).")
+    ap.add_argument("symbols", nargs="*", help="stocks to watch (default: today's setups on your T+0 list)")
+    ap.add_argument("--max", type=int, default=3, help="how many stocks to watch when it picks (default 3)")
+    ap.add_argument("--trades", type=int, default=1, help="trades to set up today (default 1)")
+    ap.add_argument("--target", default="1R", help="the target: 1R (default), 2R, price:X")
+    ap.add_argument("--config", default=os.path.join("trader", "config.json"))
+    ap.add_argument("--no-replay", action="store_true", help="skip the Time Machine")
+    ap.add_argument("--offline", metavar="DIR", help="replay a saved day (tests): 5-minute chart files")
+    ap.add_argument("--alerts-offline", metavar="DIR", help="saved quotes for the alerts (tests)")
+    ap.add_argument("--now", help="start the clock here (Cairo), for a replay")
+    a = ap.parse_args(argv)
+
+    cfg = {}
+    if os.path.exists(a.config):
+        with open(a.config, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    elif not a.offline:
+        say("No %s: run this from the day-trader-skill folder (cd ~/Downloads/day-trader-skill-main)." % a.config)
+        return 1
+    if a.now:
+        clock_obj = entry.SimClock(entry.parse_now(a.now))
+        clock, sleep = clock_obj.now, clock_obj.sleep
+    else:
+        clock, sleep = E.utc_now, time.sleep
+
+    def notify(title, body, urgent):
+        if a.offline:
+            return
+        _, errs = E.notify(title, body, cfg, urgent=urgent)
+        for e in errs:
+            say("note: " + e)
+
+    awake = None if a.offline else keep_awake()
+    try:
+        now = clock()
+        say("EGX day.py  %s Cairo  %s  %s" % (E.to_cairo(now).strftime("%a %Y-%m-%d %H:%M"),
+                                             "PAPER" if cfg.get("paper", True) else "REAL MONEY: you enter tickets in Telda",
+                                             "" if a.offline else E.late_sentence()))
+        daily = None
+        if not a.symbols and not a.offline:
+            say("Reading daily bars for your %d T+0 stocks..." % len(cfg.get("same_day_list") or []))
+            daily, failed = daily_bars(cfg.get("same_day_list") or [], now)
+            for s, e in sorted(failed.items())[:5]:
+                say("  %s: %s" % (s, e))
+        syms, why = pick_symbols(a.symbols, cfg, daily, a.max)
+        if not syms:
+            say("Nothing to watch (%s). Name stocks: day.py COMI ETEL" % why)
+            return 1
+        say("Watching %s (%s)." % (", ".join(syms), why))
+        fetch = offline_fetch(a.offline) if a.offline else live_fetch
+        done = 0
+        while done < a.trades:
+            sym, res = watch(syms, fetch, clock, sleep, notify, cfg)
+            if not sym:
+                say("No trade today: %s. Nothing was placed." % res)
+                notify("EGX no trade", "No trade today: %s." % res, False)
+                return 0
+            now = clock()
+            t = res["trigger"]
+            msg = "%s TRIGGERED at %s, EGP %s. Building your ticket..." % (sym, t["time"], t["price"])
+            say("%s Cairo  %s" % (E.to_cairo(now).strftime("%H:%M"), msg))
+            notify("EGX TRIGGERED %s" % sym, msg, True)
+            ok, summary = trade_steps(sym, res, now, a.config, a.target,
+                                      E.to_cairo(now).strftime("%Y-%m-%d %H:%M") if a.now else None,
+                                      replay=not a.no_replay, offline=None)
+            if not ok:
+                say("%s: %s. Still watching the others." % (sym, summary))
+                notify("EGX NO TRADE %s" % sym, summary, False)
+                syms = [s for s in syms if s != sym]
+                if not syms:
+                    return 0
+                continue
+            done += 1
+            say("TICKET  %s" % summary)
+            notify("EGX TICKET %s" % sym, summary + (" PAPER: do not enter it." if cfg.get("paper", True)
+                                                     else " Enter it in Telda now."), True)
+            day = E.to_cairo(now).date()
+            flat = entry.parse_hhmm(cfg.get("flat_by") or "14:20", "flat_by")
+            until = datetime.datetime.combine(day, flat) + datetime.timedelta(minutes=1)
+            alert_loop(clock, sleep, a.config, until, a.alerts_offline,
+                       E.to_cairo(now).strftime("%Y-%m-%d %H:%M") if a.now else None)
+        return 0
+    except KeyboardInterrupt:
+        say("Stopped. Nothing was placed.")
+        return 1
+    except E.EGXDataError as e:
+        say("day.py: %s" % e)
+        return 1
+    finally:
+        if awake is not None:
+            awake.terminate()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

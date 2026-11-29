@@ -58,6 +58,18 @@ The tools need Python 3.8 or newer. The network must reach
 `data.tradingview.com`, `scanner.tradingview.com`,
 `news-headlines.tradingview.com` and `www.dailynewsegypt.com`.
 
+## The whole day in one command
+
+```bash
+python3 trader-egx/day.py            # or: python3 trader-egx/day.py COMI ETEL
+```
+
+Start it before 14:00 Cairo and leave the window open. It picks today's
+setups on your T+0 list, watches them, pushes GET READY and TRIGGERED to
+your phone, builds the ticket (stop, target, odds, size, risk check), pushes
+it, then runs the stop, target and closing-time alerts until 14:21. You only
+enter the ticket in Telda. It never places an order.
+
 ## The twelve
 
 | command | job | what it does |

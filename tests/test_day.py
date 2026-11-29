@@ -1,0 +1,97 @@
+"""trader-egx/day.py tests: the whole day in one command, replayed on COMI 3 Nov 2026."""
+
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+from _load import load, FIX, ROOT
+
+day = load("trader-egx", "day")
+
+
+class Pick(unittest.TestCase):
+    def test_your_names_win_and_off_list_is_said(self):
+        syms, why = day.pick_symbols(["comi", "xyz1"], {"same_day_list": ["COMI"]})
+        self.assertEqual(syms, ["COMI", "XYZ1"])
+        self.assertIn("not on your T+0 list: XYZ1", why)
+
+    def test_daily_setups_on_the_t0_list(self):
+        import datetime
+        d0 = datetime.date(2026, 8, 1)
+        up = [(d0 + datetime.timedelta(days=i), 10.0 + i * 0.01, 200000) for i in range(40)]
+        up[-1] = (up[-1][0], 12.0, 200000)                           # a 20-day breakout
+        flat = [(d0 + datetime.timedelta(days=i), 10.0, 900000) for i in range(40)]
+        syms, why = day.pick_symbols([], {"same_day_list": ["AAA", "BBB"]},
+                                     {"AAA": up, "BBB": flat, "CCC": up}, 3)
+        self.assertEqual(syms, ["AAA"])                               # CCC is not T+0
+        self.assertIn("breakout_20d", why)
+        syms, why = day.pick_symbols([], {"same_day_list": ["BBB"]}, {"BBB": flat}, 3)
+        self.assertEqual(syms, ["BBB"])
+        self.assertIn("most traded", why)
+
+
+class Replay(unittest.TestCase):
+    def test_the_whole_day(self):
+        tmp = tempfile.mkdtemp()
+        cwd = os.getcwd()
+        try:
+            os.makedirs(os.path.join(tmp, "trader"))
+            os.makedirs(os.path.join(tmp, "charts"))
+            shutil.copy(os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json"),
+                        os.path.join(tmp, "charts", "COMI.json"))
+            with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
+                cfg = json.load(fh)
+            cfg["same_day_list"] = ["COMI"]
+            with open(os.path.join(tmp, "trader", "config.json"), "w") as fh:
+                json.dump(cfg, fh)
+            os.chdir(tmp)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = day.main(["COMI", "--offline", "charts", "--now", "2026-11-03 09:50", "--no-replay",
+                                 "--alerts-offline", os.path.join(FIX, "trader-alerts")])
+            text = out.getvalue()
+            self.assertEqual(code, 0, text)
+            self.assertIn("10:15 Cairo  GET READY  COMI", text)
+            self.assertIn("10:25 Cairo  COMI TRIGGERED at 10:25, EGP 122.41", text)
+            self.assertIn("TICKET  BUY 306 COMI at market, stop 121.75, target 123.07, sell by 14:20.", text)
+            self.assertIn("14:15 Cairo  ALERT 5-minute warning", text)
+            self.assertIn("14:21 Cairo  the session is over", text)
+            self.assertNotIn("$", text)
+            with open(os.path.join(tmp, "trader", "orders.json")) as fh:
+                self.assertEqual(json.load(fh)["orders"][0]["qty"], "306")
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(tmp)
+
+    def test_a_blocked_trade_means_no_trade(self):
+        tmp = tempfile.mkdtemp()
+        cwd = os.getcwd()
+        try:
+            os.makedirs(os.path.join(tmp, "trader"))
+            os.makedirs(os.path.join(tmp, "charts"))
+            shutil.copy(os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json"),
+                        os.path.join(tmp, "charts", "COMI.json"))
+            with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
+                cfg = json.load(fh)
+            cfg["same_day_list"] = ["ETEL"]                           # COMI is not T+0 here: risk BLOCKs it
+            with open(os.path.join(tmp, "trader", "config.json"), "w") as fh:
+                json.dump(cfg, fh)
+            os.chdir(tmp)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = day.main(["COMI", "--offline", "charts", "--now", "2026-11-03 09:50", "--no-replay"])
+            text = out.getvalue()
+            self.assertEqual(code, 0)
+            self.assertIn("BLOCKED by your limits", text)
+            self.assertNotIn("TICKET  BUY", text)
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    unittest.main()

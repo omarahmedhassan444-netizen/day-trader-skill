@@ -36,6 +36,20 @@ python3 "${CLAUDE_SKILL_DIR}/egx_data.py" logout
 Needs one package for prices and quotes: `pip install websocket-client`. The
 stock list and headlines use the standard library only. Python 3.8 or newer.
 
+## The whole day in one command
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/day.py"              # picks today's setups on your T+0 list, watches, builds the ticket
+python3 "${CLAUDE_SKILL_DIR}/day.py" COMI ETEL    # or the stocks you name
+```
+
+Run from the day-trader-skill folder before 14:00 Cairo and leave the window
+open. It keeps the Mac awake, watches up to 3 stocks, pushes GET READY and
+TRIGGERED to the phone, then runs trader-exit, trader-timemachine,
+trader-budget and trader-risk, pushes the finished ticket, and runs the
+trade alerts until 14:21. A LATE trigger is skipped; a risk BLOCK means no
+trade. It never places an order: the user enters the ticket in Telda.
+
 ## Where the data comes from
 
 | what | host |
