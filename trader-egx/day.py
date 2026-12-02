@@ -44,6 +44,7 @@ import egx_data as E  # noqa: E402
 
 PY = sys.executable or "python3"
 LEAD_MIN = 5
+DOWN_MINUTES = 10   # how long without a connection before the day's watch gives up
 
 
 def _load(folder, name):
@@ -106,6 +107,9 @@ def daily_bars(symbols, now_utc):
     """Complete daily bars for the T+0 list (TradingView, in batches)."""
     scan = _load("trader-scanner", "scan")
     data, failed = scan.fetch_many(list(symbols), "1d", 90)
+    if failed:   # one more try for the ones that failed (a slow moment, a timed-out batch)
+        again, failed = scan.fetch_many(sorted(failed), "1d", 90)
+        data.update(again)
     out = {s: scan.daily_bars(ser, now_utc) for s, ser in data.items()}
     return out, failed
 
@@ -139,6 +143,7 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30):
     -> (symbol, result) or (None, reason)"""
     opts = {"cfg": entry.read_config(None) if not cfg else _entry_cfg(cfg), "near_pct": entry.NEAR_PCT}
     warned, dead, said = {}, set(), set()
+    down_since = None
     while True:
         now = clock()
         local = E.to_cairo(now)
@@ -160,7 +165,24 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30):
                     "first trigger at 10:20 or later." % (local.strftime("%H:%M"), ", ".join(live)))
             sleep(max(1, min(60, (E.cairo_to_utc(open_dt + datetime.timedelta(minutes=15)) - now).total_seconds())))
             continue
-        charts, errs = fetch(live, day)
+        try:
+            charts, errs = fetch(live, day)
+        except E.EGXDataError as e:
+            # no connection (Wi-Fi not back after the Mac woke, a dropped network): say it, wait for the
+            # next check and try again; give up only after DOWN_MINUTES without any connection
+            if down_since is None:
+                down_since = now
+                say("%s Cairo  no connection: %s. Trying again every %d seconds." % (
+                    local.strftime("%H:%M"), e, every))
+            elif (now - down_since).total_seconds() >= DOWN_MINUTES * 60:
+                msg = "no connection to the market data for %d minutes (%s). Watching stopped." % (DOWN_MINUTES, e)
+                notify("EGX NO CONNECTION", msg, True)
+                return None, msg
+            sleep(every)
+            continue
+        if down_since is not None:
+            say("%s Cairo  connection is back." % local.strftime("%H:%M"))
+            down_since = None
         for s, e in errs.items():
             if ("err", s) not in said:
                 said.add(("err", s))
@@ -326,7 +348,18 @@ def main(argv=None):
         daily = None
         if not a.symbols and not a.offline:
             say("Reading daily bars for your %d T+0 stocks..." % len(cfg.get("same_day_list") or []))
-            daily, failed = daily_bars(cfg.get("same_day_list") or [], now)
+            daily, failed = {}, {}
+            for attempt in range(DOWN_MINUTES * 2):
+                try:
+                    daily, failed = daily_bars(cfg.get("same_day_list") or [], now)
+                except E.EGXDataError as e:
+                    failed = {"(all)": str(e)}
+                if daily:
+                    break
+                if attempt == 0:
+                    say("No market data yet (%s). Trying again every 30 seconds." % next(iter(failed.values()), "?"))
+                sleep(30)
+                now = clock()
             for s, e in sorted(failed.items())[:5]:
                 say("  %s: %s" % (s, e))
         syms, why = pick_symbols(a.symbols, cfg, daily, a.max)
