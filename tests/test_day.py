@@ -173,6 +173,12 @@ class Connection(unittest.TestCase):
         self.assertIn("no connection to the market data for 10 minutes", why)
         self.assertIn("EGX NO CONNECTION", pushed)
 
+    def test_delayed_data_is_pushed_once_and_named_in_late(self):
+        # the fixture is TradingView's delayed feed (900 seconds): every trigger would come out LATE
+        (sym, res), text, pushed = self._run(0)
+        self.assertEqual(pushed.count("EGX DATA 15 MIN LATE"), 1)
+        self.assertIn("python3 trader-egx/egx_data.py login", text)
+
 
 if __name__ == "__main__":
     unittest.main()
