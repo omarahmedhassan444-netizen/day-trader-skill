@@ -93,6 +93,56 @@ class Replay(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+class FailedBreakout(unittest.TestCase):
+    RES = {"level": 122.0, "trigger": {"price": 122.41, "time": "10:25"}}
+
+    def test_check(self):
+        self.assertIsNone(day.breakout_check(self.RES, 122.30))          # still above: holds
+        self.assertIsNone(day.breakout_check(self.RES, None))            # no price: no verdict
+        why = day.breakout_check(self.RES, 121.90)
+        self.assertIn("back to 121.9, at or under the breakout level 122.0", why)
+        self.assertIn("Don't buy", why)
+        self.assertIsNotNone(day.breakout_check(self.RES, 122.0))        # exactly at the level fails too
+
+    def _replay(self, lp):
+        tmp = tempfile.mkdtemp()
+        cwd = os.getcwd()
+        try:
+            for d in ("trader", "charts", "quotes"):
+                os.makedirs(os.path.join(tmp, d))
+            shutil.copy(os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json"),
+                        os.path.join(tmp, "charts", "COMI.json"))
+            with open(os.path.join(tmp, "quotes", "tradingview-COMI.json"), "w") as fh:
+                json.dump({"lp": lp}, fh)
+            with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
+                cfg = json.load(fh)
+            cfg["same_day_list"] = ["COMI"]
+            with open(os.path.join(tmp, "trader", "config.json"), "w") as fh:
+                json.dump(cfg, fh)
+            os.chdir(tmp)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = day.main(["COMI", "--offline", "charts", "--now", "2026-11-03 09:50", "--no-replay",
+                                 "--quotes-offline", "quotes",
+                                 "--alerts-offline", os.path.join(FIX, "trader-alerts")])
+            return code, out.getvalue()
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(tmp)
+
+    def test_price_back_under_the_level_means_no_ticket(self):
+        code, text = self._replay(121.90)
+        self.assertEqual(code, 0)
+        self.assertIn("FAILED BREAKOUT COMI", text)
+        self.assertNotIn("TICKET  BUY", text)
+
+    def test_price_still_above_gives_the_ticket(self):
+        code, text = self._replay(122.45)
+        self.assertEqual(code, 0, text)
+        self.assertIn("COMI TRIGGERED at 10:25, EGP 122.41, live 122.45", text)
+        self.assertIn("TICKET  BUY 306 COMI", text)
+
+
 class Connection(unittest.TestCase):
     def _run(self, fail_times):
         calls = {"n": 0}
