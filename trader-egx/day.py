@@ -15,7 +15,9 @@ leave the window open. It:
   3. watches them all, bar by bar, for an opening-range breakout and pushes
      GET READY, then TRIGGERED, to the Mac and your phone. A trigger with no
      GET READY 5+ minutes before it is LATE and skipped;
-  4. on a good trigger: plans the stop and target (trader-exit), replays it
+  4. on a good trigger, first checks the live price: if it is already back at or
+     under the breakout level, the breakout failed and you get FAILED BREAKOUT
+     (don't buy) instead of a ticket. Otherwise: plans the stop and target (trader-exit), replays it
      (trader-timemachine), sizes it (trader-budget) and checks it
      (trader-risk), then pushes the finished ticket to your phone;
   5. starts the trade alerts (GET READY levels, stop, target, 14:15 warning,
@@ -222,6 +224,41 @@ def _entry_cfg(cfg):
     return c
 
 
+# ---------------------------------------------------------------- the live-price check
+
+def live_price(sym, quotes_dir=None):
+    """The latest price: TradingView's quote (real-time with your login), or a saved quote file
+    (tradingview-<SYM>.json) for replays. -> (price or None, problem or None)"""
+    try:
+        if quotes_dir:
+            path = os.path.join(quotes_dir, "tradingview-%s.json" % sym)
+            if not os.path.exists(path):
+                return None, "no saved quote for %s" % sym
+            with open(path, encoding="utf-8") as fh:
+                f = json.load(fh)
+        else:
+            r = E.quote([sym])
+            if sym not in r["ok"]:
+                return None, r["errors"].get(sym, "no quote")
+            f = r["ok"][sym]
+        lp = f.get("lp")
+        return (float(lp), None) if lp is not None else (None, "no last price")
+    except (E.EGXDataError, OSError, ValueError) as e:
+        return None, str(e)
+
+
+def breakout_check(res, price):
+    """None when the breakout still holds, else the reason it failed. A breakout has failed when the
+    price is already back at or under the level it broke (the opening-range high)."""
+    level = res.get("level")
+    if price is None or level is None:
+        return None
+    if price <= level:
+        return ("the price is already back to %s, at or under the breakout level %s (it triggered at %s): "
+                "the breakout failed. Don't buy." % (price, level, res["trigger"]["price"]))
+    return None
+
+
 # ---------------------------------------------------------------- the trade steps
 
 def run(args, label):
@@ -317,6 +354,7 @@ def main(argv=None):
     ap.add_argument("--offline", metavar="DIR", help="replay a saved day (tests): 5-minute chart files")
     ap.add_argument("--alerts-offline", metavar="DIR", help="saved quotes for the alerts (tests)")
     ap.add_argument("--now", help="start the clock here (Cairo), for a replay")
+    ap.add_argument("--quotes-offline", metavar="DIR", help="saved quotes for the live-price check (tests)")
     a = ap.parse_args(argv)
 
     cfg = {}
@@ -377,7 +415,24 @@ def main(argv=None):
                 return 0
             now = clock()
             t = res["trigger"]
-            msg = "%s TRIGGERED at %s, EGP %s. Building your ticket..." % (sym, t["time"], t["price"])
+            price, problem = (None, None) if (a.offline and not a.quotes_offline) else \
+                live_price(sym, a.quotes_offline)
+            failed = breakout_check(res, price)
+            if failed:
+                msg = "FAILED BREAKOUT %s: %s" % (sym, failed)
+                say("%s Cairo  %s Still watching the others." % (E.to_cairo(now).strftime("%H:%M"), msg))
+                notify("EGX FAILED BREAKOUT %s" % sym, failed, False)
+                syms = [s for s in syms if s != sym]
+                if not syms:
+                    say("No trade today: every stock was skipped. Nothing was placed.")
+                    notify("EGX no trade", "No trade today: every stock was skipped.", False)
+                    return 0
+                continue
+            if problem:
+                say("%s Cairo  note: could not check %s's live price (%s): check it in Telda before buying." % (
+                    E.to_cairo(now).strftime("%H:%M"), sym, problem))
+            msg = "%s TRIGGERED at %s, EGP %s%s. Building your ticket..." % (
+                sym, t["time"], t["price"], (", live %s" % price) if price is not None else "")
             say("%s Cairo  %s" % (E.to_cairo(now).strftime("%H:%M"), msg))
             notify("EGX TRIGGERED %s" % sym, msg, True)
             ok, summary = trade_steps(sym, res, now, a.config, a.target,
