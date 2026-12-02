@@ -185,6 +185,15 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30):
         if down_since is not None:
             say("%s Cairo  connection is back." % local.strftime("%H:%M"))
             down_since = None
+        late_by = max([ch.get("delay") or 0 for ch in charts.values() if ch] or [0])
+        if late_by >= 300 and "delayed" not in said:
+            # a delayed feed makes every trigger at least that old when it shows: all of them come out LATE
+            said.add("delayed")
+            msg = ("The prices are %d minutes late, so every trigger arrives too late to act on and is skipped. "
+                   "%s Fix: on the Mac run  python3 trader-egx/egx_data.py login  (or check  egx_data.py status)."
+                   % (late_by // 60, " ".join(E.login_lines(late_by))))
+            say("%s Cairo  DATA LATE: %s" % (local.strftime("%H:%M"), msg))
+            notify("EGX DATA %d MIN LATE" % (late_by // 60), msg, True)
         for s, e in errs.items():
             if ("err", s) not in said:
                 said.add(("err", s))
@@ -206,6 +215,8 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30):
                     dead.add(s)
                     msg = "%s triggered at %s (%s) without a %d-minute warning: LATE, skipped." % (
                         s, res["trigger"]["time"], res["trigger"]["price"], LEAD_MIN)
+                    if late_by >= 300:
+                        msg += " Cause: the data is %d minutes late (see EGX DATA LATE)." % (late_by // 60)
                     say("%s Cairo  %s" % (local.strftime("%H:%M"), msg))
                     notify("EGX LATE %s" % s, msg, False)
                     continue
