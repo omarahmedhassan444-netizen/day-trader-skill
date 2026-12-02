@@ -93,5 +93,36 @@ class Replay(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+class Connection(unittest.TestCase):
+    def _run(self, fail_times):
+        calls = {"n": 0}
+        comi = os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json")
+
+        def fetch(symbols, d):
+            calls["n"] += 1
+            if calls["n"] <= fail_times:
+                raise day.E.EGXDataError("could not reach data.tradingview.com: nodename nor servname provided")
+            return {"COMI": day.entry.get_chart("COMI", "5m", offline=comi)}, {}
+        clock = day.entry.SimClock(day.entry.parse_now("2026-11-03 10:14"))
+        pushed = []
+        out = io.StringIO()
+        with redirect_stdout(out):
+            res = day.watch(["COMI"], fetch, clock.now, clock.sleep, lambda t, b, u: pushed.append(t), {})
+        return res, out.getvalue(), pushed
+
+    def test_a_dropped_connection_does_not_end_the_day(self):
+        (sym, res), text, pushed = self._run(3)
+        self.assertEqual(sym, "COMI")
+        self.assertEqual(res["trigger"]["time"], "10:25")
+        self.assertIn("no connection: could not reach data.tradingview.com", text)
+        self.assertIn("connection is back", text)
+
+    def test_ten_minutes_down_stops_and_says_so(self):
+        (sym, why), text, pushed = self._run(1000)
+        self.assertIsNone(sym)
+        self.assertIn("no connection to the market data for 10 minutes", why)
+        self.assertIn("EGX NO CONNECTION", pushed)
+
+
 if __name__ == "__main__":
     unittest.main()
