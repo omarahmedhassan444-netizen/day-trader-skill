@@ -50,6 +50,22 @@ trader-budget and trader-risk, pushes the finished ticket, and runs the
 trade alerts until 14:21. A LATE trigger is skipped; a risk BLOCK means no
 trade. It never places an order: the user enters the ticket in Telda.
 
+## The backtest: does the rule work?
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/backtest.py"              # day.py's rule on ~90 past sessions of the T+0 list
+python3 "${CLAUDE_SKILL_DIR}/backtest.py" --top 100    # the 100 most traded EGX stocks
+python3 "${CLAUDE_SKILL_DIR}/backtest.py" COMI ETEL    # named stocks
+```
+
+Replays day.py's exact rule (LATE, the fill at the next bar's open, FAILED
+BREAKOUT, the range-midpoint stop, 1R and 2R, flat by 14:20, fees) and reports
+results in R by stock, time of day, volume and the day's move, plus an honest
+check: do the stocks that did well on the older half of the sessions do well on
+the newer half? Writes `trader/backtest.json`. Report the totals plainly,
+including when the rule loses; never present a filter as working unless it
+holds on the newer half too.
+
 ## Where the data comes from
 
 | what | host |
