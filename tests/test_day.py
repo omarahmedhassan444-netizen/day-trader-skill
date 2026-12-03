@@ -67,6 +67,40 @@ class Replay(unittest.TestCase):
             os.chdir(cwd)
             shutil.rmtree(tmp)
 
+    def test_two_trades_a_day(self):
+        tmp = tempfile.mkdtemp()
+        cwd = os.getcwd()
+        try:
+            os.makedirs(os.path.join(tmp, "trader"))
+            os.makedirs(os.path.join(tmp, "charts"))
+            src = os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json")
+            shutil.copy(src, os.path.join(tmp, "charts", "COMI.json"))
+            with open(src) as fh:
+                doc = json.load(fh)
+            doc["chart"]["result"][0]["meta"]["symbol"] = "ETEL"   # the same day, as a second stock
+            with open(os.path.join(tmp, "charts", "ETEL.json"), "w") as fh:
+                json.dump(doc, fh)
+            with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
+                cfg = json.load(fh)
+            cfg.update(same_day_list=["COMI", "ETEL"], trades_per_day=2)
+            with open(os.path.join(tmp, "trader", "config.json"), "w") as fh:
+                json.dump(cfg, fh)
+            os.chdir(tmp)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = day.main(["COMI", "ETEL", "--offline", "charts", "--now", "2026-11-03 09:50", "--no-replay",
+                                 "--alerts-offline", os.path.join(FIX, "trader-alerts")])
+            text = out.getvalue()
+            self.assertEqual(code, 0, text)
+            self.assertIn("each one is sized on EGP 25000.0", text)
+            self.assertIn("TICKET 1 of up to 2  BUY 153 COMI", text)     # 75% of EGP 25,000 / 122.41
+            self.assertIn("still watching ETEL for trade 2", text)
+            self.assertIn("TICKET 2 of up to 2  BUY 153 ETEL", text)
+            self.assertIn("14:21 Cairo  the session is over", text)
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(tmp)
+
     def test_a_blocked_trade_means_no_trade(self):
         tmp = tempfile.mkdtemp()
         cwd = os.getcwd()
