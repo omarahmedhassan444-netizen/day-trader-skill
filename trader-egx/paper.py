@@ -10,6 +10,9 @@ The ideas (backtest, 100 most traded EGX stocks, June to December 2026):
   STRONG DAY   at 11:00, if the 100 most traded stocks are up 0.3%+ on average since the open,
                paper-buy all of them at 11:00 and sell at 14:20. Backtest: +0.62% a trade after
                fees, but only 32 of 118 days qualified and most of it came from October.
+  NEXT DAY     at 14:20, paper-buy the stocks up 3%+ from yesterday's close and sell at 14:20 the next
+               trading day. 17 years of daily closes (2010 to 2026): positive every year, but only about
+               +0.2% to +0.4% a trade since 2022, and thin trading can make it look better than it is.
   OVERNIGHT    at 14:20, paper-buy every one of those stocks that is up on the day, and sell at
                10:15 the next trading day. Backtest: +0.48% a trade after fees, 6 of 7 months
                positive. NOT a day trade: it holds overnight, and bad news before the open hurts.
@@ -39,8 +42,11 @@ STRONG_SLOT = 11      # the 10:55 bar: closes 11:00
 FLAT_SLOT = 51        # the 14:15 bar: closes 14:20
 MORNING_SLOT = 2      # the 10:10 bar: closes 10:15
 BATCH = 50
-EXPECT = {"strong": 0.62, "overnight": 0.48}
-NAMES = {"strong": "STRONG DAY (11:00 to 14:20)", "overnight": "OVERNIGHT (14:20 to 10:15 next day)"}
+UP_PCT = 3.0         # NEXT DAY: up this much on the day, from yesterday's close
+EXPECT = {"strong": 0.62, "overnight": 0.48, "nextday": 0.40}
+NAMES = {"strong": "STRONG DAY (11:00 to 14:20)", "overnight": "OVERNIGHT (14:20 to 10:15 next day)",
+         "nextday": "NEXT DAY (up 3%+, 14:20 to 14:20)"}
+KINDS = ("strong", "overnight", "nextday")
 LOCK = threading.Lock()
 
 
@@ -102,6 +108,26 @@ def strong_signal(data, day):
     return round(statistics.mean(moves), 3), prices
 
 
+def prev_close(days, day):
+    before = [d for d in days if d < day and days[d]]
+    if not before:
+        return None
+    d = max(before)
+    return days[d][max(days[d])]["c"]
+
+
+def nextday_signal(data, day, up_pct=None):
+    """{SYM: days} -> {SYM: 14:20 price} for the stocks up UP_PCT%+ from yesterday's close."""
+    up_pct = UP_PCT if up_pct is None else up_pct
+    out = {}
+    for sym, days in data.items():
+        pc = prev_close(days, day)
+        p = price_at(days, day, FLAT_SLOT)
+        if pc and p and day in days and p >= pc * (1 + up_pct / 100.0):
+            out[sym] = p
+    return out
+
+
 def overnight_signal(data, day):
     """{SYM: days} -> {SYM: 14:20 price} for the stocks up on the day."""
     out = {}
@@ -155,7 +181,7 @@ def exit_due(t, data_days, local_now):
         later = sorted(x for x in data_days if x > d)
         if not later:
             return None
-        when = (later[0], MORNING_SLOT)
+        when = (later[0], MORNING_SLOT if t["strategy"] == "overnight" else FLAT_SLOT)
     return when if local_now >= slot_time(*when) else None
 
 
@@ -190,7 +216,7 @@ def summary(trades):
 def report_lines(j):
     out = ["Paper signals, live since %s. Results after fees, per paper trade." % (
         min([t["date"] for t in j["trades"]] or ["(nothing yet)"]))]
-    for k in ("strong", "overnight"):
+    for k in KINDS:
         tr = [t for t in j["trades"] if t["strategy"] == k]
         s = summary(tr)
         openn = sum(1 for t in tr if t["pct"] is None)
@@ -270,7 +296,7 @@ def run_day(clock, sleep, fetch, notify, path=JOURNAL, fee_pct=0.0, symbols=None
             return
         done = resolve(j, data, local(), fee_pct)
         save_journal(path, j)
-        for k in ("strong", "overnight"):
+        for k in KINDS:
             mine = [t for t in done if t["strategy"] == k]
             if not mine:
                 continue
@@ -323,9 +349,14 @@ def run_day(clock, sleep, fetch, notify, path=JOURNAL, fee_pct=0.0, symbols=None
         data = get(symbols, 1)
         if data:
             prices = overnight_signal(data, today)
+            nd = nextday_signal(data, today)
             j = load_journal(path)
             add_trades(j, "overnight", today, prices, FLAT_SLOT)
+            add_trades(j, "nextday", today, nd, FLAT_SLOT)
             save_journal(path, j)
+            if nd:
+                say("PAPER  14:20  NEXT DAY: paper-bought %d stocks up 3%%+ today (%s); sold tomorrow at 14:20." % (
+                    len(nd), ", ".join(sorted(nd)[:8])))
             best = sorted(prices, key=lambda s: -(prices[s] / day_open(data[s], today)))[:5]
             msg = ("Paper-bought the %d stocks up today at 14:20 (top: %s). Results tomorrow at 10:15. "
                    "Paper only: do not trade it." % (len(prices), ", ".join(best) or "none"))
