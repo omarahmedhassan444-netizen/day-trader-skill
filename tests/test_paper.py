@@ -49,6 +49,16 @@ class Signals(unittest.TestCase):
         self.assertAlmostEqual(market, (2.0 * 11 / 53 - 1.0 * 11 / 53) / 3, places=2)   # % from the open to 11:00
         self.assertEqual(sorted(prices), ["DOWN", "FLAT", "UP"])
         self.assertEqual(sorted(paper.overnight_signal(data, D1)), ["UP"])
+        self.assertEqual(paper.nextday_signal(data, D1), {})                 # no yesterday in the data
+        self.assertEqual(sorted(paper.nextday_signal(data, D2, up_pct=0.5)), ["UP"])   # +1% over 10.2
+
+    def test_next_day_sells_at_14_20_the_next_session(self):
+        data = {s: paper.day_slots(b) for s, b in MARKET.items()}
+        j = {"days": {}, "trades": []}
+        paper.add_trades(j, "nextday", D1, {"UP": 10.2}, paper.FLAT_SLOT)
+        self.assertEqual(paper.resolve(j, data, datetime.datetime(2026, 11, 4, 14, 0), 0.0), [])   # not yet
+        done = paper.resolve(j, data, datetime.datetime(2026, 11, 4, 14, 21), 0.0)
+        self.assertEqual((done[0]["exit_date"], done[0]["pct"]), ("2026-11-04", 1.0))
 
     def test_price_with_no_trade_is_the_last_close(self):
         data = paper.day_slots(MARKET["UP"][:10])
@@ -97,6 +107,7 @@ class Day(unittest.TestCase):
         self.assertEqual(night["exit_date"], "2026-11-04")
         self.assertAlmostEqual(night["pct"], (10.302 / night["entry"] - 1) * 100 - 0.042, places=2)
         self.assertTrue(any("OVERNIGHT" in b for t, b in self.pushed if t == "EGX PAPER result"))
+        self.assertIn("NEXT DAY", "\n".join(paper.report_lines(j)))
         rep = "\n".join(paper.report_lines(j))
         self.assertIn("OVERNIGHT", rep)
         self.assertIn("Paper only", rep)
