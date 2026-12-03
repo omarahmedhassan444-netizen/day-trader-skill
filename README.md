@@ -70,6 +70,26 @@ your phone, builds the ticket (stop, target, odds, size, risk check), pushes
 it, then runs the stop, target and closing-time alerts until 14:21. You only
 enter the ticket in Telda. It never places an order.
 
+## Does the rule work? The backtest
+
+```bash
+python3 trader-egx/backtest.py             # day.py's exact rule on ~90 past sessions of your T+0 list
+python3 trader-egx/backtest.py --top 100   # or the 100 most traded EGX stocks
+```
+
+It replays the rule the way day.py trades it (GET READY or LATE, the fill at the
+next bar's open, FAILED BREAKOUT, stop at the range midpoint, 1R and 2R targets,
+flat by 14:20, fees) and breaks the results down by stock, time of day, volume
+and how far the stock was already up, then checks on newer sessions whether
+the stocks that looked good on older ones stayed good.
+
+On the 100 most traded EGX stocks, June to 2 December 2026 (9,141 sessions,
+3,546 trades taken), the rule **lost**: 38.6% winners, an average of -0.24R a
+trade after fees, in every month. No stop, target or filter tested made it
+positive, and over those months the average EGX stock fell about 0.4% between
+the open and 14:20 (and gained it back overnight). Run it yourself before
+trading real money.
+
 ## The twelve
 
 | command | job | what it does |
@@ -209,7 +229,7 @@ tax charges, so the max loss includes them. Nothing here is tax advice.
 ## Files
 
 ```
-trader-egx/         SKILL.md, egx_data.py, calendar.json
+trader-egx/         SKILL.md, egx_data.py, calendar.json, day.py, backtest.py
 trader-scanner/     SKILL.md, scan.py
 trader-news/        SKILL.md, news.py
 trader-entry/       SKILL.md, entry.py
