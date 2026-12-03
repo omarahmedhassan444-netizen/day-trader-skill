@@ -66,6 +66,17 @@ the newer half? Writes `trader/backtest.json`. Report the totals plainly,
 including when the rule loses; never present a filter as working unless it
 holds on the newer half too.
 
+## Paper signals (paper.py)
+
+`day.py` runs them in the background every trading day (`--no-paper` skips):
+STRONG DAY at 11:00 (the 100 most traded stocks up 0.3%+ since the open:
+paper-buy all, sell 14:20) and OVERNIGHT at 14:20 (paper-buy the stocks up on
+the day, sell 10:15 next session). Results go to `trader/paper_journal.json`
+and the phone. `paper.py report` compares them with the backtest; `paper.py
+resolve` fills in results missed while the Mac was off. Always paper: never
+turn a paper signal into a ticket, and say plainly when the live results fall
+short of the backtest.
+
 ## Where the data comes from
 
 | what | host |
