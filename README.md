@@ -90,6 +90,23 @@ positive, and over those months the average EGX stock fell about 0.4% between
 the open and 14:20 (and gained it back overnight). Run it yourself before
 trading real money.
 
+## Paper signals: testing the ideas the backtest liked
+
+`day.py` also runs `paper.py` every trading day: no money, results to your phone.
+
+- **STRONG DAY** at 11:00: if the 100 most traded stocks are up 0.3%+ on average
+  since the open, paper-buy them all and sell at 14:20 (backtest +0.62% a trade,
+  fragile: mostly October).
+- **OVERNIGHT** at 14:20: paper-buy the stocks up on the day, sell at 10:15 the
+  next trading day (backtest +0.48% a trade, 6 of 7 months positive). Not a day
+  trade: it holds overnight.
+
+```bash
+python3 trader-egx/paper.py report    # how they are doing live, against the backtest
+```
+
+Give it 4 to 6 weeks before reading much into it.
+
 ## The twelve
 
 | command | job | what it does |
@@ -229,7 +246,7 @@ tax charges, so the max loss includes them. Nothing here is tax advice.
 ## Files
 
 ```
-trader-egx/         SKILL.md, egx_data.py, calendar.json, day.py, backtest.py
+trader-egx/         SKILL.md, egx_data.py, calendar.json, day.py, backtest.py, paper.py
 trader-scanner/     SKILL.md, scan.py
 trader-news/        SKILL.md, news.py
 trader-entry/       SKILL.md, entry.py

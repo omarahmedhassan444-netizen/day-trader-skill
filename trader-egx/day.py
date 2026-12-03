@@ -20,6 +20,8 @@ leave the window open. It:
      (don't buy) instead of a ticket. Otherwise: plans the stop and target (trader-exit), replays it
      (trader-timemachine), sizes it (trader-budget) and checks it
      (trader-risk), then pushes the finished ticket to your phone;
+  4b. alongside, runs the paper signals (paper.py): STRONG DAY at 11:00 and OVERNIGHT at 14:20,
+     no money, results to your phone (--no-paper skips them);
   5. starts the trade alerts (GET READY levels, stop, target, 14:15 warning,
      14:20 flat-by) and checks them every minute until 14:21, or the close.
 
@@ -366,6 +368,7 @@ def main(argv=None):
     ap.add_argument("--alerts-offline", metavar="DIR", help="saved quotes for the alerts (tests)")
     ap.add_argument("--now", help="start the clock here (Cairo), for a replay")
     ap.add_argument("--quotes-offline", metavar="DIR", help="saved quotes for the live-price check (tests)")
+    ap.add_argument("--no-paper", action="store_true", help="skip today's paper signals (paper.py)")
     a = ap.parse_args(argv)
 
     cfg = {}
@@ -389,6 +392,11 @@ def main(argv=None):
             say("note: " + e)
 
     awake = None if a.offline else keep_awake()
+    paper_th, stopped = None, False
+    if not (a.offline or a.now or a.no_paper) and cfg.get("paper_signals", True):
+        paper = _load("trader-egx", "paper")
+        E.auth_token()   # sign in once, before the two threads share the connection settings
+        paper_th = paper.start_thread(cfg, notify)
     try:
         now = clock()
         say("EGX day.py  %s Cairo  %s  %s" % (E.to_cairo(now).strftime("%a %Y-%m-%d %H:%M"),
@@ -467,12 +475,19 @@ def main(argv=None):
                        E.to_cairo(now).strftime("%Y-%m-%d %H:%M") if a.now else None)
         return 0
     except KeyboardInterrupt:
+        stopped = True
         say("Stopped. Nothing was placed.")
         return 1
     except E.EGXDataError as e:
         say("day.py: %s" % e)
         return 1
     finally:
+        if paper_th is not None and not stopped and paper_th.is_alive():
+            say("Trading part done. The paper signals (11:00 and 14:20) keep running until 14:21.")
+            try:
+                paper_th.join()
+            except KeyboardInterrupt:
+                say("Stopped.")
         if awake is not None:
             awake.terminate()
 
