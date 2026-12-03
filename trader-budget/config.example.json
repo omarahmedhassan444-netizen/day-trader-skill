@@ -7,6 +7,7 @@
   "max_loss_per_trade_egp": 500,
   "max_daily_loss_egp": 1500,
   "max_trades_per_day": 3,
+  "trades_per_day": 1,
   "max_orders_per_day": 10,
   "min_reward_risk": 1.0,
   "require_stop": true,

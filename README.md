@@ -70,6 +70,11 @@ your phone, builds the ticket (stop, target, odds, size, risk check), pushes
 it, then runs the stop, target and closing-time alerts until 14:21. You only
 enter the ticket in Telda. It never places an order.
 
+More than one trade a day: set `"trades_per_day": 3` in `trader/config.json`
+(at most `max_trades_per_day`). It watches more stocks, sizes each trade on
+budget / 3 so all three can be open together, and keeps ringing the alerts of
+the trades already set up while it watches for the next one.
+
 ## Does the rule work? The backtest
 
 ```bash
