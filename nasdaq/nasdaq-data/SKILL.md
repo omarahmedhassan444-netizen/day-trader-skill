@@ -75,6 +75,11 @@ python3 "${CLAUDE_SKILL_DIR}/paper.py" gate         # LOCKED or EDGE SHOWN (exit
 python3 "${CLAUDE_SKILL_DIR}/paper.py" record --date 2026-12-07   # journal a day by hand
 ```
 
+day.py journals the stocks it picked at 09:35, at the levels it gave. `paper.py
+record` (a day day.py did not run) ranks the day's final bars instead: the
+first bar's volume is sometimes revised after 09:35, so its list can differ a
+little.
+
 The backtest (64 sessions, 2026-09-08 to 2026-12-07, 887 filled trades) LOST
 money after costs: -0.063R a trade with the worst-case fill, -0.054R on bar
 closes. Say so plainly. With `require_paper_edge` on (the default) every

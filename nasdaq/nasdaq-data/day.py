@@ -279,7 +279,7 @@ def record_paper(intraday, daily, day, st, earnings, ticketed, journal, offline,
     """After the close: today's in-play stocks played out, journaled. -> (rows, line)"""
     if not offline and top:
         refresh(intraday, [c["symbol"] for c in top], R.SESSION_BARS + 2)
-    rows, info = paper.play_day(intraday, daily, day, st, earnings, ticketed)
+    rows, info = paper.play_day(intraday, daily, day, st, earnings, ticketed, picked=top or None)
     paper.store(rows, info, day, journal, "offline" if offline else "tradingview", now)
     f = [t for t in rows if t["R"] is not None]
     line = "Paper today: %d in play, %d filled%s" % (

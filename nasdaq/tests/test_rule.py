@@ -70,6 +70,15 @@ class Rule(unittest.TestCase):
         self.assertEqual((by["JD"]["status"], by["JD"]["exit_time"]), ("flat", "15:50"))
         self.assertEqual(by["TLN"]["status"], "loss")
 
+    def test_the_journal_keeps_the_0935_picks(self):
+        # day.py journals the list it picked live, not a re-ranking on the day's final bars
+        cands, top, _ = P.rank(self.intra, self.daily, D, self.st, None, self.now)
+        picked = [c for c in top if c["symbol"] in ("CDNA", "MGNI")]
+        rows, info = paper.play_day(self.intra, self.daily, D, self.st, None, {"MGNI"}, picked=picked)
+        self.assertEqual([r["symbol"] for r in rows], ["MGNI", "CDNA"])      # RVOL order, as picked
+        self.assertEqual(info["in_play"], 2)
+        self.assertAlmostEqual([r for r in rows if r["symbol"] == "MGNI"][0]["R"], -1.031, places=3)
+
     def test_worst_case_when_a_bar_touches_both(self):
         row = [None, {"o": 10.0, "h": 10.2, "l": 9.9, "c": 10.1}, {"o": 10.1, "h": 10.5, "l": 9.5, "c": 10.0}]
         row += [{"o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0}] * 3

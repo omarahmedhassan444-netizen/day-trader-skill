@@ -54,9 +54,15 @@ class PaperError(Exception):
 
 # ---------------------------------------------------------------- the day
 
-def play_day(intraday, daily, day, st, earnings=None, ticketed=None):
-    """Every in-play stock of `day` played out to the close. -> (rows, info)."""
-    cands, top, skipped = P.rank(intraday, daily, day, st, earnings)
+def play_day(intraday, daily, day, st, earnings=None, ticketed=None, picked=None):
+    """Every in-play stock of `day` played out to the close. -> (rows, info).
+    picked: the in-play list day.py chose at 09:35, with its levels. The first bar's volume can be revised
+    after 09:35, so ranking again on the day's final bars can give a slightly different list; the journal
+    keeps what could really have been traded. Without it (paper.py record), the final bars are ranked."""
+    if picked is not None:
+        cands, top, skipped = list(picked), [c for c in picked if c.get("levels")], {}
+    else:
+        cands, top, skipped = P.rank(intraday, daily, day, st, earnings)
     cost = float(st["fee_pct"]) + float(st["slippage_pct"])
     first, last, flat = R.slots_for(day, st)
     rows = []
