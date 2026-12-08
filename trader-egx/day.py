@@ -413,9 +413,15 @@ def main(argv=None):
     awake = None if a.offline else keep_awake()
     paper_th, stopped = None, False
     if not (a.offline or a.now or a.no_paper) and cfg.get("paper_signals", True):
-        paper = _load("trader-egx", "paper")
-        E.auth_token()   # sign in once, before the two threads share the connection settings
-        paper_th = paper.start_thread(cfg, notify)
+        try:
+            paper = _load("trader-egx", "paper")
+            E.auth_token()   # sign in once, before the two threads share the connection settings
+            paper_th = paper.start_thread(cfg, notify)
+        except Exception as e:   # the paper test must never stop the trading day
+            say("note: paper signals are off today (%s: %s). Download trader-egx/paper.py again." % (
+                type(e).__name__, e))
+            notify("EGX paper test off", "paper.py could not start (%s). The trading alerts still run. "
+                   "Download trader-egx/paper.py again." % type(e).__name__, False)
     try:
         now = clock()
         say("EGX day.py  %s Cairo  %s  %s" % (E.to_cairo(now).strftime("%a %Y-%m-%d %H:%M"),
@@ -525,6 +531,15 @@ def main(argv=None):
         return 1
     except E.EGXDataError as e:
         say("day.py: %s" % e)
+        notify("EGX TOOL STOPPED", "day.py stopped: %s. No more alerts today: open Terminal and check "
+               "trader/day.log." % e, True)
+        return 1
+    except Exception as e:   # anything unexpected: say so on the phone instead of going silent
+        import traceback
+        traceback.print_exc()
+        say("day.py stopped: %s: %s" % (type(e).__name__, e))
+        notify("EGX TOOL STOPPED", "day.py crashed (%s: %s). No more alerts today: send the end of "
+               "trader/day.log to Claude." % (type(e).__name__, e), True)
         return 1
     finally:
         if paper_th is not None and not stopped and paper_th.is_alive():
