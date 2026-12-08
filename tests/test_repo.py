@@ -41,8 +41,10 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_holds_only_the_pack(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests", "trader"] + SKILLS))
+        # trader-us/ is the NASDAQ pack's own (git-ignored) folder of the user's files
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d != "trader-us")
+        # nasdaq/ is the separate US pack (its own plugin, its own tests in nasdaq/tests)
+        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "nasdaq", "tests", "trader"] + SKILLS))
         self.assertEqual(os.listdir(os.path.join(ROOT, "trader")), ["config.json"])
 
     def test_frontmatter_name_and_description(self):
@@ -89,7 +91,8 @@ class Repo(unittest.TestCase):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             rel = os.path.relpath(path, ROOT)
-            if not rel.startswith(os.path.join("tests", "fixtures")):  # fixtures are real data, kept as published
+            if not rel.startswith((os.path.join("tests", "fixtures"), os.path.join("nasdaq", "tests", "fixtures"))):
+                # fixtures are real data, kept as published
                 self.assertNotIn("\u2014", text, rel)
             self.assertNotIn("jakeschincariol" + "@" + "gmail.com", text, rel)  # built, so this file passes too
 

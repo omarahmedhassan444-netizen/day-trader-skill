@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/ownership" xmlns:ns2="http://www.sec.gov/edgar/common">
+    <headerData>
+        <submissionType>144</submissionType>
+        <filerInfo>
+            <filer>
+                <filerCredentials>
+                    <cik>0001523288</cik>
+                    <ccc>XXXXXXXX</ccc>
+                </filerCredentials>
+            </filer>
+            <liveTestFlag>LIVE</liveTestFlag>
+
+
+
+        </filerInfo>
+    </headerData>
+    <formData>
+        <issuerInfo>
+            <issuerCik>0001595974</issuerCik>
+            <issuerName>MAGNITE, INC.</issuerName>
+            <secFileNumber>001-36384</secFileNumber>
+            <issuerAddress>
+                <ns2:street1>1250 Broadway, 9th Floor</ns2:street1>
+                <ns2:city>New York</ns2:city>
+                <ns2:stateOrCountry>NY</ns2:stateOrCountry>
+                <ns2:zipCode>10001</ns2:zipCode>
+            </issuerAddress>
+            <issuerContactPhone>2122432769</issuerContactPhone>
+            <nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>DAVID DAY</nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>
+            <relationshipsToIssuer>
+                <relationshipToIssuer>Officer</relationshipToIssuer>
+            </relationshipsToIssuer>
+        </issuerInfo>
+        <securitiesInformation>
+            <securitiesClassTitle>Common</securitiesClassTitle>
+            <brokerOrMarketmakerDetails>
+                <name>Morgan Stanley Smith Barney LLC Executive Financial Services</name>
+                <address>
+                    <ns2:street1>1 New York Plaza</ns2:street1>
+                    <ns2:street2>8th Floor</ns2:street2>
+                    <ns2:city>New York</ns2:city>
+                    <ns2:stateOrCountry>NY</ns2:stateOrCountry>
+                    <ns2:zipCode>10004</ns2:zipCode>
+                </address>
+            </brokerOrMarketmakerDetails>
+            <noOfUnitsSold>10000</noOfUnitsSold>
+            <aggregateMarketValue>281400.00</aggregateMarketValue>
+            <noOfUnitsOutstanding>143559468</noOfUnitsOutstanding>
+            <approxSaleDate>12/04/2026</approxSaleDate>
+            <securitiesExchangeName>NASDAQ</securitiesExchangeName>
+        </securitiesInformation>
+        <securitiesToBeSold>
+            <securitiesClassTitle>Common</securitiesClassTitle>
+            <acquiredDate>12/04/2026</acquiredDate>
+            <natureOfAcquisitionTransaction>Exercise of Stock Options</natureOfAcquisitionTransaction>
+            <nameOfPersonfromWhomAcquired>Issuer</nameOfPersonfromWhomAcquired>
+            <isGiftTransaction>N</isGiftTransaction>
+            <amountOfSecuritiesAcquired>10000</amountOfSecuritiesAcquired>
+            <paymentDate>12/04/2026</paymentDate>
+            <natureOfPayment>Cash</natureOfPayment>
+        </securitiesToBeSold>
+        <nothingToReportFlagOnSecuritiesSoldInPast3Months>N</nothingToReportFlagOnSecuritiesSoldInPast3Months>
+        <securitiesSoldInPast3Months>
+            <sellerDetails>
+                <name>DAVID DAY</name>
+                <address>
+                    <ns2:street1>1250 Broadway, 9th Floor</ns2:street1>
+                    <ns2:city>New York</ns2:city>
+                    <ns2:stateOrCountry>NY</ns2:stateOrCountry>
+                    <ns2:zipCode>10001</ns2:zipCode>
+                </address>
+            </sellerDetails>
+            <securitiesClassTitle>Common</securitiesClassTitle>
+            <saleDate>12/02/2026</saleDate>
+            <amountOfSecuritiesSold>13970</amountOfSecuritiesSold>
+            <grossProceeds>395097.60</grossProceeds>
+        </securitiesSoldInPast3Months>
+        <securitiesSoldInPast3Months>
+            <sellerDetails>
+                <name>10b5-1 Sales for DAVID DAY</name>
+                <address>
+                    <ns2:street1>1250 Broadway, 9th Floor</ns2:street1>
+                    <ns2:city>New York</ns2:city>
+                    <ns2:stateOrCountry>NY</ns2:stateOrCountry>
+                    <ns2:zipCode>10001</ns2:zipCode>
+                </address>
+            </sellerDetails>
+            <securitiesClassTitle>Common</securitiesClassTitle>
+            <saleDate>11/16/2026</saleDate>
+            <amountOfSecuritiesSold>50817</amountOfSecuritiesSold>
+            <grossProceeds>1466318.50</grossProceeds>
+        </securitiesSoldInPast3Months>
+        <securitiesSoldInPast3Months>
+            <sellerDetails>
+                <name>DAVID DAY</name>
+                <address>
+                    <ns2:street1>1250 Broadway, 9th Floor</ns2:street1>
+                    <ns2:city>New York</ns2:city>
+                    <ns2:stateOrCountry>NY</ns2:stateOrCountry>
+                    <ns2:zipCode>10001</ns2:zipCode>
+                </address>
+            </sellerDetails>
+            <securitiesClassTitle>Common</securitiesClassTitle>
+            <saleDate>11/09/2026</saleDate>
+            <amountOfSecuritiesSold>27635</amountOfSecuritiesSold>
+            <grossProceeds>792475.08</grossProceeds>
+        </securitiesSoldInPast3Months>
+        <noticeSignature>
+            <noticeDate>12/04/2026</noticeDate>
+            <planAdoptionDates>
+                <planAdoptionDate>08/17/2026</planAdoptionDate>
+            </planAdoptionDates>
+            <signature>/s/ David Day</signature>
+        </noticeSignature>
+    </formData>
+</edgarSubmission>

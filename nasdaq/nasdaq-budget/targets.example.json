@@ -1,0 +1,10 @@
+{
+  "source": "an EXAMPLE split across four large NASDAQ stocks, not a recommendation: put your own weights here",
+  "as_of": "2026-12-08",
+  "weights": [
+    {"ticker": "AAPL", "name": "Apple", "weight": 40},
+    {"ticker": "MSFT", "name": "Microsoft", "weight": 20},
+    {"ticker": "NVDA", "name": "NVIDIA", "weight": 20},
+    {"ticker": "AMZN", "name": "Amazon", "weight": 20}
+  ]
+}

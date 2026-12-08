@@ -13,6 +13,13 @@
       "source": "./",
       "category": "productivity",
       "homepage": "https://github.com/omarahmedhassan444-netizen/day-trader-skill"
+    },
+    {
+      "name": "nasdaq-trader",
+      "description": "Twelve Claude skills for day trading NASDAQ stocks on real-time data: US data and the whole day in one command, a Stocks in Play scanner, news and SEC filings, an entry timer with a 5-minute warning, an exit planner, a time machine, a risk check (T+1, PDT, earnings), a position sizer, order tickets you enter by hand (paper by default, never without your yes), price alerts, an earnings analyst and a Form 4 insider tracker.",
+      "source": "./nasdaq",
+      "category": "productivity",
+      "homepage": "https://github.com/omarahmedhassan444-netizen/day-trader-skill/tree/main/nasdaq"
     }
   ]
 }

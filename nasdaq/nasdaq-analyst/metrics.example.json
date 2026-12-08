@@ -1,0 +1,27 @@
+{
+  "as_of": "2026-12-08",
+  "companies": [
+    {
+      "ticker": "CDNA",
+      "name": "CareDx, Inc.",
+      "period_end": "2026-09-30",
+      "currency": "USD",
+      "revenue_ttm": 497396000.0,
+      "net_income_ttm": 128629000.0,
+      "eps_ttm": 2.3944,
+      "revenue_growth_yoy": 39.3,
+      "net_income_growth_yoy": 1051.8,
+      "eps_growth_yoy": 1024.7,
+      "gross_margin": 70.5,
+      "operating_margin": 5.8,
+      "net_margin": 13.8,
+      "pe_ttm": 34.77,
+      "dividend_yield": 0,
+      "next_report": "2027-03-03",
+      "eps_beats": 4,
+      "eps_counted": 4,
+      "float_shares": 47826032.844,
+      "source": "TradingView fundamentals (US)"
+    }
+  ]
+}

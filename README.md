@@ -29,6 +29,12 @@ passes it and you say yes to that one ticket. Paper trading is the default.
 allows it: GET READY before an entry trigger, halfway to your stop and your
 target, and 5 minutes before you must be flat. A trigger without one is LATE.
 
+**There is a NASDAQ edition too.** `nasdaq/` holds 12 skills for US stocks on
+real-time data (Stocks in Play, SEC filings, Form 4 insiders): see
+[nasdaq/README.md](nasdaq/README.md). It is a separate plugin
+(`/plugin install nasdaq-trader@day-trader-skill`) with its own `trader-us/`
+folder; nothing in the EGX edition changes.
+
 ## Install
 
 Paste this into Claude:
