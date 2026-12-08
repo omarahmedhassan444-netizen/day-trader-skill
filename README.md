@@ -75,6 +75,17 @@ More than one trade a day: set `"trades_per_day": 3` in `trader/config.json`
 budget / 3 so all three can be open together, and keeps ringing the alerts of
 the trades already set up while it watches for the next one.
 
+## Keeping it up to date
+
+```bash
+python3 trader-egx/update.py     # every tool at once from GitHub; your trader/ folder is never touched
+```
+
+Each trading day `day.py` pushes "EGX started" (what it watches, paper or real
+money) and, after 14:20, "EGX day summary": tickets, GET READY, LATE, FAILED
+BREAKOUT, whether the Mac slept, and the paper score. A silent day means it did
+not run.
+
 ## Does the rule work? The backtest
 
 ```bash
@@ -90,7 +101,7 @@ the stocks that looked good on older ones stayed good.
 
 On the 100 most traded EGX stocks, June to 2 December 2026 (9,141 sessions,
 3,546 trades taken), the rule **lost**: 38.6% winners, an average of -0.24R a
-trade after fees, in every month. No stop, target or filter tested made it
+trade after fees (about -0.42R with a 0.2% spread), in every month. No stop, target or filter tested made it
 positive, and over those months the average EGX stock fell about 0.4% between
 the open and 14:20 (and gained it back overnight). Run it yourself before
 trading real money.

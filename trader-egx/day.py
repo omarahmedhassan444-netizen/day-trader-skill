@@ -233,6 +233,7 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30, on_tick=None, sta
                 warned[s] = now
                 g = res["get_ready"]
                 msg = "%s within %.2f%% of %s: open Telda and get the ticket ready." % (s, g["gap_pct"], g["level"])
+                state.setdefault("log", []).append(("ready", s))
                 say("%s Cairo  GET READY  %s" % (local.strftime("%H:%M"), msg))
                 notify("EGX GET READY %s" % s, msg, False)
             elif res["status"] == "triggered":
@@ -244,6 +245,7 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30, on_tick=None, sta
                     if late_by >= 300:
                         msg += " Cause: the data is %d minutes late (see EGX DATA LATE)." % (late_by // 60)
                     say("%s Cairo  %s" % (local.strftime("%H:%M"), msg))
+                    state.setdefault("log", []).append(("late", s))
                     notify("EGX LATE %s" % s, msg, False)
                     continue
                 return s, res
@@ -383,6 +385,38 @@ def alert_loop(clock, sleep, cfg_path, until_local, offline=None, now_text=None,
 
 # ---------------------------------------------------------------- main
 
+REAL_WARNING = ("Note: this opening-range breakout lost about -0.24R a trade in the backtest, about -0.42R after "
+                "a 0.2% spread (100 EGX stocks, June to December 2026). Real money is your call.")
+
+
+def day_summary(state, done, cfg, journal=os.path.join("trader", "paper_journal.json")):
+    """One line for the end of the day: what was seen, what was skipped, whether the Mac slept, the paper score."""
+    log = state.get("log") or []
+
+    def names(kind):
+        xs = [s for k, s in log if k == kind]
+        return ("%d (%s)" % (len(xs), ", ".join(xs))) if xs else "0"
+    parts = ["Tickets %s" % names("ticket"), "GET READY %s" % names("ready"), "LATE %s" % names("late"),
+             "FAILED BREAKOUT %s" % names("failed")]
+    slept = state.get("slept")
+    parts.append(("Mac asleep %s" % ", ".join("%s to %s" % g for g in slept)) if slept else "Mac awake all day")
+    try:
+        with open(journal, encoding="utf-8") as fh:
+            j = json.load(fh)
+        score = []
+        for k, name in (("nextday", "NEXT DAY"), ("overnight", "OVERNIGHT"), ("strong", "STRONG DAY")):
+            rs = [t["pct"] - (0 if "cost" in t else 0.2) for t in j.get("trades", [])
+                  if t["strategy"] == k and t.get("pct") is not None]
+            if rs:
+                days = len({t["date"] for t in j["trades"] if t["strategy"] == k and t.get("pct") is not None})
+                score.append("%s %+.2f%% (%d days)" % (name, sum(rs) / len(rs), days))
+        if score:
+            parts.append("Paper so far: " + ", ".join(score))
+    except (OSError, ValueError, KeyError):
+        pass
+    return ". ".join(parts) + ". " + ("REAL MONEY mode." if not cfg.get("paper", True) else "Paper mode.")
+
+
 def keep_awake():
     if sys.platform == "darwin":
         try:
@@ -431,6 +465,8 @@ def main(argv=None):
 
     awake = None if a.offline else keep_awake()
     paper_th, stopped = None, False
+    watch_state, started, done = {}, [], 0
+    real = not cfg.get("paper", True)
     if not (a.offline or a.now or a.no_paper) and cfg.get("paper_signals", True):
         try:
             paper = _load("trader-egx", "paper")
@@ -469,6 +505,10 @@ def main(argv=None):
             say("Nothing to watch (%s). Name stocks: day.py COMI ETEL" % why)
             return 1
         say("Watching %s (%s)." % (", ".join(syms), why))
+        started.append(", ".join(syms))
+        notify("EGX started", "Watching %s. %s. %s Keep the Mac plugged in with the lid open until 14:30." % (
+            ", ".join(syms), "REAL MONEY tickets" if real else "Paper tickets",
+            "" if a.offline else E.late_sentence().split(":")[0] + "."), False)
         fetch = offline_fetch(a.offline) if a.offline else live_fetch
         trades = a.trades if a.trades else int(cfg.get("trades_per_day") or 1)
         cap = int(cfg.get("max_trades_per_day") or 0)
@@ -492,8 +532,6 @@ def main(argv=None):
                 last_check[0] = now
                 alerts_check(now, a.config, a.alerts_offline)
 
-        done = 0
-        watch_state = {}
         while done < trades and syms:
             sym, res = watch(syms, fetch, clock, sleep, notify, cfg, on_tick=tick, state=watch_state)
             if not sym:
@@ -513,6 +551,7 @@ def main(argv=None):
                 msg = "FAILED BREAKOUT %s: %s" % (sym, failed)
                 say("%s Cairo  %s Still watching the others." % (E.to_cairo(now).strftime("%H:%M"), msg))
                 notify("EGX FAILED BREAKOUT %s" % sym, failed, False)
+                watch_state.setdefault("log", []).append(("failed", sym))
                 if not syms and not done:
                     say("No trade today: every stock was skipped. Nothing was placed.")
                     notify("EGX no trade", "No trade today: every stock was skipped.", False)
@@ -535,8 +574,9 @@ def main(argv=None):
                 continue
             done += 1
             say(("TICKET %d of up to %d  %s" % (done, trades, summary)) if trades > 1 else ("TICKET  " + summary))
-            notify("EGX TICKET %s" % sym, summary + (" PAPER: do not enter it." if cfg.get("paper", True)
-                                                     else " Enter it in Telda now."), True)
+            watch_state.setdefault("log", []).append(("ticket", sym))
+            notify("EGX TICKET %s" % sym, summary + (" Enter it in Telda now. " + REAL_WARNING if real
+                                                     else " PAPER: do not enter it."), True)
             alerts_add(a.config)
             if done < trades and syms:
                 say("%s Cairo  still watching %s for trade %d (the alerts keep running)." % (
@@ -567,6 +607,10 @@ def main(argv=None):
                 paper_th.join()
             except KeyboardInterrupt:
                 say("Stopped.")
+        if started and not stopped:
+            msg = day_summary(watch_state, done, cfg)
+            say("SUMMARY  " + msg)
+            notify("EGX day summary", msg, False)
         if awake is not None:
             awake.terminate()
 

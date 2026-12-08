@@ -57,7 +57,7 @@ class Signals(unittest.TestCase):
         j = {"days": {}, "trades": []}
         paper.add_trades(j, "nextday", D1, {"UP": 10.2}, paper.FLAT_SLOT)
         self.assertEqual(paper.resolve(j, data, datetime.datetime(2026, 11, 4, 14, 0), 0.0), [])   # not yet
-        done = paper.resolve(j, data, datetime.datetime(2026, 11, 4, 14, 21), 0.0)
+        done = paper.resolve(j, data, datetime.datetime(2026, 11, 4, 14, 21), 0.0, 0.0)
         self.assertEqual((done[0]["exit_date"], done[0]["pct"]), ("2026-11-04", 1.0))
 
     def test_price_with_no_trade_is_the_last_close(self):
@@ -105,7 +105,7 @@ class Day(unittest.TestCase):
         j = paper.load_journal(self.path)
         night = [t for t in j["trades"] if t["strategy"] == "overnight" and t["date"] == "2026-11-03"][0]
         self.assertEqual(night["exit_date"], "2026-11-04")
-        self.assertAlmostEqual(night["pct"], (10.302 / night["entry"] - 1) * 100 - 0.042, places=2)
+        self.assertAlmostEqual(night["pct"], (10.302 / night["entry"] - 1) * 100 - 0.042 - paper.SPREAD_PCT, places=2)
         self.assertTrue(any("OVERNIGHT" in b for t, b in self.pushed if t == "EGX PAPER result"))
         self.assertIn("NEXT DAY", "\n".join(paper.report_lines(j)))
         rep = "\n".join(paper.report_lines(j))

@@ -14,7 +14,8 @@ The rule, the way day.py trades it live:
     under the range high it is a FAILED BREAKOUT and skipped;
   - stop at the range midpoint, target 1R or 2R; a bar that touches both counts as the stop;
   - anything still open is sold at the 14:20 close (flat by);
-  - fees (fee_pct each way, from your config) come off every trade.
+  - fees (fee_pct each way, from your config) and the spread (0.2% a round trip by default) come off
+    every trade.
 
 Results are in R: +1R means you made what you risked, -1R means the stop. Breakdowns by stock, by
 time of day, by trigger-bar volume and by how far the stock was already up, then a check on newer
@@ -44,6 +45,7 @@ MIN_FILL = 0.60           # a session counts when at least 60% of its bars trade
 BATCH = 10                # tickers per connection (5000 bars each)
 MIN_TRADES = 5            # a stock needs this many trades to be ranked
 VOL_X = 1.5               # "strong volume": trigger bar >= 1.5x the opening range's average bar
+SPREAD_PCT = 0.2          # round trip: buying at the ask and selling at the bid (an estimate for EGX)
 UP_PCT = 7.0              # "already up": trigger price >= 7% over the previous close (EGX halts at 10%)
 TARGETS = (1.0, 2.0)
 HOURS = (("10:20-10:59", 10 * 60 + 20, 11 * 60), ("11:00-11:59", 11 * 60, 12 * 60),
@@ -116,7 +118,7 @@ def floor_tick(x):
     return round(math.floor(round(x / t, 6)) * t, 3)
 
 
-def run_session(D, prev_close=None, fee_pct=0.0, near_pct=NEAR_PCT):
+def run_session(D, prev_close=None, fee_pct=0.0, near_pct=NEAR_PCT, spread_pct=0.0):
     """day.py's rule on one session -> None (no trigger) or a dict with the outcome for each target."""
     oh = max(b["h"] for b in D[:OR_BARS])
     ol = min(b["l"] for b in D[:OR_BARS])
@@ -144,7 +146,7 @@ def run_session(D, prev_close=None, fee_pct=0.0, near_pct=NEAR_PCT):
         res["status"] = "no room for a stop"
         return res
     res.update(status="trade", stop=stop, risk_pct=round(risk / entry * 100, 3))
-    fee_r = entry * 2 * fee_pct / 100.0 / risk
+    fee_r = entry * (2 * fee_pct + spread_pct) / 100.0 / risk
     for tr in TARGETS:
         target = entry + tr * risk
         r = None
@@ -179,7 +181,7 @@ def line(label, rows, width=26):
         width, label, a["n"], a["win"], a["avg"], a["total"], b["avg"], b["total"])
 
 
-def backtest(series, fee_pct=0.0, before=None):
+def backtest(series, fee_pct=0.0, before=None, spread_pct=0.0):
     """{SYM: chart doc or bar list} -> the whole result."""
     per, all_rows = {}, []
     counts = {"sessions": 0, "left_out": 0, "triggers": 0, "late": 0, "failed": 0, "trades": 0, "other": 0}
@@ -192,7 +194,7 @@ def backtest(series, fee_pct=0.0, before=None):
         rows = []
         for d, D, prev in sess:
             dates.add(d)
-            r = run_session(D, prev, fee_pct)
+            r = run_session(D, prev, fee_pct, spread_pct=spread_pct)
             if not r:
                 continue
             r.update(symbol=sym, date=d.isoformat())
@@ -211,7 +213,7 @@ def backtest(series, fee_pct=0.0, before=None):
         all_rows += rows
     return {"counts": counts, "per": per, "rows": all_rows,
             "first": min(dates).isoformat() if dates else None, "last": max(dates).isoformat() if dates else None,
-            "fee_pct": fee_pct}
+            "fee_pct": fee_pct, "spread_pct": spread_pct}
 
 
 def taken(rows):
@@ -239,8 +241,9 @@ def split_check(res):
 def report(res, failed=None, show=15):
     c = res["counts"]
     out = ["EGX backtest: day.py's opening-range breakout, %s to %s, %d stocks, %d sessions "
-           "(%d short or thin sessions left out), fees %.3f%% each way." % (
-               res["first"], res["last"], len(res["per"]), c["sessions"], c["left_out"], res["fee_pct"]),
+           "(%d short or thin sessions left out), fees %.3f%% each way, spread %.2f%% a round trip." % (
+               res["first"], res["last"], len(res["per"]), c["sessions"], c["left_out"], res["fee_pct"],
+               res.get("spread_pct", 0)),
            "Triggers %d: taken %d, LATE %d, FAILED BREAKOUT %d, other %d." % (
                c["triggers"], c["trades"], c["late"], c["failed"], c["other"]), ""]
     t = taken(res["rows"])
@@ -334,6 +337,8 @@ def main(argv=None):
     ap.add_argument("--offline", help="a folder of saved 5-minute chart files")
     ap.add_argument("--save", help="save what was read to this folder (for --offline later)")
     ap.add_argument("--fee-pct", type=float, help="each way, in %% (default: your config's fee_pct)")
+    ap.add_argument("--spread-pct", type=float, default=SPREAD_PCT,
+                    help="what crossing the bid/ask costs a round trip, in %% (default %(default)s)")
     ap.add_argument("--show", type=int, default=15)
     ap.add_argument("--write", default="trader/backtest.json")
     a = ap.parse_args(argv)
@@ -368,7 +373,7 @@ def main(argv=None):
     if not data:
         say("No data to test.")
         return 1
-    res = backtest(data, fee)
+    res = backtest(data, fee, spread_pct=a.spread_pct)
     say("\n".join(report(res, failed, a.show)))
     if a.write:
         d = os.path.dirname(a.write)
