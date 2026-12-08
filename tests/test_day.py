@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 
 from _load import load, FIX, ROOT
 
@@ -212,6 +212,28 @@ class Connection(unittest.TestCase):
         (sym, res), text, pushed = self._run(0)
         self.assertEqual(pushed.count("EGX DATA 15 MIN LATE"), 1)
         self.assertIn("python3 trader-egx/egx_data.py login", text)
+
+
+class Crash(unittest.TestCase):
+    def test_a_crash_is_pushed_not_silent(self):
+        pushed = []
+        old_notify, old_pick = day.E.notify, day.pick_symbols
+        day.E.notify = lambda t, b, cfg=None, urgent=False: (pushed.append((t, urgent)), ([], []))[1]
+        day.pick_symbols = lambda *a: 1 / 0
+        tmp = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(tmp, "config.json")
+            with open(cfg, "w") as fh:
+                json.dump({"paper": True}, fh)
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                code = day.main(["COMI", "--config", cfg, "--now", "2026-11-03 09:50", "--no-paper"])
+            self.assertEqual(code, 1)
+            self.assertIn(("EGX TOOL STOPPED", True), pushed)
+            self.assertIn("ZeroDivisionError", out.getvalue())
+        finally:
+            day.E.notify, day.pick_symbols = old_notify, old_pick
+            shutil.rmtree(tmp)
 
 
 if __name__ == "__main__":
