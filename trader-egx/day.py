@@ -50,7 +50,8 @@ import egx_data as E  # noqa: E402
 
 PY = sys.executable or "python3"
 LEAD_MIN = 5
-DOWN_MINUTES = 10   # how long without a connection before the day's watch gives up
+DOWN_MINUTES = 10   # how long (awake) without a connection before the day's watch gives up
+SLEEP_GAP = 180     # a gap this long between two checks means the Mac was asleep
 
 
 def _load(folder, name):
@@ -150,10 +151,20 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30, on_tick=None, sta
     opts = {"cfg": entry.read_config(None) if not cfg else _entry_cfg(cfg), "near_pct": entry.NEAR_PCT}
     state = {} if state is None else state   # kept across calls: a GET READY already sent still counts
     warned, dead, said = state.setdefault("warned", {}), state.setdefault("dead", set()), state.setdefault("said", set())
-    down_since = None
+    down_secs, last_fail = None, None
     while True:
         now = clock()
         local = E.to_cairo(now)
+        prev = state.get("prev")
+        state["prev"] = now
+        if prev is not None and (now - prev).total_seconds() > SLEEP_GAP:
+            # the Mac was asleep (lid closed, no power): nothing could be checked, and the Wi-Fi may
+            # take a while to come back. Say it, and push it once the connection is back.
+            gap = (E.to_cairo(prev).strftime("%H:%M"), local.strftime("%H:%M"))
+            state.setdefault("slept", []).append(gap)
+            say("%s Cairo  the Mac was asleep from %s to %s: nothing was checked then." % (local.strftime("%H:%M"),
+                                                                                       gap[0], gap[1]))
+            last_fail = None   # time asleep is not time without a connection
         day = local.date()
         sess = E.session(day)
         if not sess:
@@ -179,19 +190,27 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30, on_tick=None, sta
         except E.EGXDataError as e:
             # no connection (Wi-Fi not back after the Mac woke, a dropped network): say it, wait for the
             # next check and try again; give up only after DOWN_MINUTES without any connection
-            if down_since is None:
-                down_since = now
+            if down_secs is None:
+                down_secs = 0.0
                 say("%s Cairo  no connection: %s. Trying again every %d seconds." % (
                     local.strftime("%H:%M"), e, every))
-            elif (now - down_since).total_seconds() >= DOWN_MINUTES * 60:
+            elif last_fail is not None:
+                down_secs += min((now - last_fail).total_seconds(), 2 * every)   # awake time only
+            last_fail = now
+            if down_secs >= DOWN_MINUTES * 60:
                 msg = "no connection to the market data for %d minutes (%s). Watching stopped." % (DOWN_MINUTES, e)
                 notify("EGX NO CONNECTION", msg, True)
                 return None, msg
             sleep(every)
             continue
-        if down_since is not None:
+        if down_secs is not None:
             say("%s Cairo  connection is back." % local.strftime("%H:%M"))
-            down_since = None
+            down_secs, last_fail = None, None
+        if state.get("slept") and not state.get("slept_told"):
+            state["slept_told"] = True
+            notify("EGX MAC WAS ASLEEP", "The Mac slept from %s Cairo: no prices were checked and no alerts could "
+                   "come then. Keep it plugged in with the lid open from 09:45 to 14:30." % ", ".join(
+                       "%s to %s" % g for g in state["slept"]), True)
         late_by = max([ch.get("delay") or 0 for ch in charts.values() if ch] or [0])
         if late_by >= 300 and "delayed" not in said:
             # a delayed feed makes every trigger at least that old when it shows: all of them come out LATE

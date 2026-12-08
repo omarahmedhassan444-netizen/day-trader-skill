@@ -213,6 +213,31 @@ class Connection(unittest.TestCase):
         self.assertEqual(pushed.count("EGX DATA 15 MIN LATE"), 1)
         self.assertIn("python3 trader-egx/egx_data.py login", text)
 
+    def test_sleep_is_not_counted_as_no_connection(self):
+        # the Mac sleeps 40 minutes mid-morning, then the Wi-Fi takes 3 minutes to come back
+        comi = os.path.join(FIX, "trader-entry", "COMI-2026-11-03-5m.json")
+        clock = day.entry.SimClock(day.entry.parse_now("2026-11-03 10:14"))
+        state = {"n": 0}
+
+        def sleep(sec):
+            state["n"] += 1
+            clock.sleep(2400 if state["n"] == 3 else sec)
+
+        def fetch(symbols, d):
+            local = day.E.to_cairo(clock.now())
+            if local.hour == 10 and 55 <= local.minute < 58:
+                raise day.E.EGXDataError("could not reach data.tradingview.com: nodename nor servname provided")
+            return {"COMI": day.entry.get_chart("COMI", "5m", offline=comi)}, {}
+        pushed = []
+        out = io.StringIO()
+        with redirect_stdout(out):
+            sym, res = day.watch(["COMI", "ETEL"], fetch, clock.now, sleep,
+                                 lambda t, b, u: pushed.append(t), {"no_entries_after": "11:30"})
+        text = out.getvalue()
+        self.assertIn("the Mac was asleep from", text)
+        self.assertIn("EGX MAC WAS ASLEEP", pushed)
+        self.assertNotIn("EGX NO CONNECTION", pushed)
+
 
 class Crash(unittest.TestCase):
     def test_a_crash_is_pushed_not_silent(self):
