@@ -43,7 +43,9 @@ FLAT_SLOT = 51        # the 14:15 bar: closes 14:20
 MORNING_SLOT = 2      # the 10:10 bar: closes 10:15
 BATCH = 50
 UP_PCT = 3.0         # NEXT DAY: up this much on the day, from yesterday's close
-EXPECT = {"strong": 0.62, "overnight": 0.48, "nextday": 0.40}
+SPREAD_PCT = 0.2     # round trip, %: what crossing the bid/ask costs on a typical EGX stock (an estimate)
+# backtest averages after fees AND that spread (the first tests counted fees only: 0.62, 0.48, about 0.4)
+EXPECT = {"strong": 0.42, "overnight": 0.28, "nextday": 0.20}
 NAMES = {"strong": "STRONG DAY (11:00 to 14:20)", "overnight": "OVERNIGHT (14:20 to 10:15 next day)",
          "nextday": "NEXT DAY (up 3%+, 14:20 to 14:20)"}
 KINDS = ("strong", "overnight", "nextday")
@@ -185,7 +187,12 @@ def exit_due(t, data_days, local_now):
     return when if local_now >= slot_time(*when) else None
 
 
-def resolve(j, data, local_now, fee_pct):
+def net(t):
+    """A trade's result after costs; trades closed before the spread was counted get it taken off here."""
+    return t["pct"] - (0 if "cost" in t else SPREAD_PCT)
+
+
+def resolve(j, data, local_now, fee_pct, spread_pct=None):
     """Fill in the results that are due. -> the trades resolved now."""
     done = []
     for t in j["trades"]:
@@ -199,13 +206,14 @@ def resolve(j, data, local_now, fee_pct):
         if p is None:
             continue
         t["exit"], t["exit_date"] = p, due[0].isoformat()
-        t["pct"] = round((p / t["entry"] - 1) * 100 - 2 * fee_pct, 3)
+        t["cost"] = round(2 * fee_pct + (SPREAD_PCT if spread_pct is None else spread_pct), 3)
+        t["pct"] = round((p / t["entry"] - 1) * 100 - t["cost"], 3)
         done.append(t)
     return done
 
 
 def summary(trades):
-    rs = [t["pct"] for t in trades if t["pct"] is not None]
+    rs = [net(t) for t in trades if t["pct"] is not None]
     if not rs:
         return None
     days = sorted({t["date"] for t in trades if t["pct"] is not None})
@@ -214,7 +222,7 @@ def summary(trades):
 
 
 def report_lines(j):
-    out = ["Paper signals, live since %s. Results after fees, per paper trade." % (
+    out = ["Paper signals, live since %s. Results after fees and a 0.2%% spread, per paper trade." % (
         min([t["date"] for t in j["trades"]] or ["(nothing yet)"]))]
     for k in KINDS:
         tr = [t for t in j["trades"] if t["strategy"] == k]

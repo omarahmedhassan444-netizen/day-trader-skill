@@ -60,6 +60,8 @@ class Replay(unittest.TestCase):
             self.assertIn("TICKET  BUY 306 COMI at market, stop 121.75, target 123.07, sell by 14:20.", text)
             self.assertIn("14:15 Cairo  ALERT 5-minute warning", text)
             self.assertIn("14:21 Cairo  the session is over", text)
+            self.assertIn("SUMMARY  Tickets 1 (COMI). GET READY 1 (COMI). LATE 0", text)
+            self.assertIn("Mac awake all day", text)
             self.assertNotIn("$", text)
             with open(os.path.join(tmp, "trader", "orders.json")) as fh:
                 self.assertEqual(json.load(fh)["orders"][0]["qty"], "306")
