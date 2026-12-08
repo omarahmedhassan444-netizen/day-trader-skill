@@ -1,0 +1,21 @@
+{
+ "description": "CareDx, Inc.",
+ "lp": 85.56,
+ "lp_time": 1796691536,
+ "prev_close_price": 83.24,
+ "rtc": 86.0,
+ "rch": 0.44,
+ "rchp": 0.51,
+ "rtc_time": 1796732521,
+ "current_session": "pre_market",
+ "update_mode": "streaming",
+ "earnings_release_next_date": 1804075200,
+ "earnings_release_date": 1793304060,
+ "volume": 2057828,
+ "average_volume": 1180297.9,
+ "market_cap_basic": 4495560611,
+ "listed_exchange": "NASDAQ",
+ "country_code": "US",
+ "currency_code": "USD",
+ "pro_name": "NASDAQ:CDNA"
+}

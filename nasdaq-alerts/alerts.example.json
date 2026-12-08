@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {"id": "opening-bell", "type": "opening_bell"},
+    {"id": "mgni-plan-fill", "symbol": "MGNI", "type": "fill", "price": 30.66, "note": "check your fill; the bracket stop 29.61 and target 33.81 are live now", "date": "2026-12-07"},
+    {"id": "mgni-cancel-warning", "symbol": "MGNI", "type": "time", "at": "15:25", "label": "5-minute warning: cancel the unfilled buy stop at 15:30", "before_close": true, "action": "cancel-warn", "unless": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-cancel", "symbol": "MGNI", "type": "time", "at": "15:30", "label": "no new trades after 15:30", "before_close": true, "action": "cancel", "unless": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-plan-warn-stop", "symbol": "MGNI", "type": "warn_below", "price": 30.13, "note": "halfway to the stop 29.61: open your broker app", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-plan-warn-target", "symbol": "MGNI", "type": "warn_above", "price": 32.23, "note": "halfway to the target 33.81: open your broker app", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-plan-stop", "symbol": "MGNI", "type": "stop", "price": 29.61, "note": "plan stop: one cent under the opening-range low", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-plan-target", "symbol": "MGNI", "type": "target", "price": 33.81, "note": "plan target: 3R (three times the risk)", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-flat-by-warning", "symbol": "MGNI", "type": "time", "at": "15:45", "label": "5-minute warning: sell by 15:50", "before_close": true, "action": "warn", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "mgni-flat-by", "symbol": "MGNI", "type": "time", "at": "15:50", "label": "flat by close", "before_close": true, "action": "flatten", "after": "mgni-plan-fill", "date": "2026-12-07"},
+    {"id": "cdna-move-3", "symbol": "CDNA", "type": "pct_move", "pct": 3}
+  ]
+}

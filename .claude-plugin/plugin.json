@@ -1,0 +1,27 @@
+{
+  "name": "nasdaq-trader",
+  "description": "12 Claude skills for day trading NASDAQ stocks from Egypt: every market time in Cairo time (New York in brackets), real-time data, Stocks in Play at 16:35 Cairo, a buy stop placed before the move, SEC filings and insider trades, a 10,000-session time machine, a risk check with T+1 and PDT rules, and tickets you enter by hand (paper by default, never without your yes).",
+  "version": "1.1.0",
+  "author": {
+    "name": "omarahmedhassan444-netizen",
+    "url": "https://github.com/omarahmedhassan444-netizen"
+  },
+  "homepage": "https://github.com/omarahmedhassan444-netizen/nasdaq-trader",
+  "repository": "https://github.com/omarahmedhassan444-netizen/nasdaq-trader",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "claude-skills",
+    "day-trading",
+    "nasdaq",
+    "us-stocks",
+    "stocks-in-play",
+    "opening-range-breakout",
+    "sec-edgar",
+    "backtesting",
+    "paper-trading",
+    "cairo-time",
+    "egypt"
+  ],
+  "skills": "./"
+}

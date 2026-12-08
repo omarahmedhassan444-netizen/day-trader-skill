@@ -1,0 +1,5 @@
+# your own files: settings, logs, journals, alerts (never committed, never overwritten by update.py)
+trader-us/
+__pycache__/
+*.pyc
+.DS_Store
