@@ -34,6 +34,60 @@ class Pick(unittest.TestCase):
         self.assertIn("most traded", why)
 
 
+class SignIn(unittest.TestCase):
+    """One sign-in, after the internet works, and none when EGX is closed."""
+
+    def go(self, start, problems, cred=True):
+        import unittest.mock as m
+        clock = day.entry.SimClock(day.entry.parse_now(start))
+        answers = iter(problems)
+        out = io.StringIO()
+        with m.patch.object(day.E, "load_cred", return_value={"sessionid": "x"} if cred else None), \
+                m.patch.object(day.E, "web_reachable", side_effect=lambda: next(answers, "down")) as probe, \
+                m.patch.object(day.E, "fetch_auth_token", return_value=("tok", "me")) as login, \
+                m.patch.dict(day.E._AUTH, {"token": None, "user": None, "checked": False, "note": None}), \
+                redirect_stdout(out):
+            ok = day.sign_in(clock.now, clock.sleep)
+            auth = dict(day.E._AUTH)
+        return ok, probe.call_count, login.call_count, auth, out.getvalue()
+
+    def test_online_signs_in_once(self):
+        ok, probes, logins, auth, text = self.go("2026-11-03 09:45", [None])
+        self.assertEqual((ok, probes, logins, auth["token"], text), (True, 1, 1, "tok", ""))
+
+    def test_waits_for_the_internet_then_signs_in_once(self):
+        ok, probes, logins, auth, text = self.go("2026-11-03 09:45", ["no DNS"] * 40 + [None])
+        self.assertEqual((ok, probes, logins, auth["token"]), (True, 41, 1, "tok"))
+        self.assertIn("10:05 Cairo  the internet is back", text)
+        self.assertEqual(text.count("no internet yet"), 1)
+
+    def test_no_internet_until_the_close_never_signs_in(self):
+        ok, _, logins, auth, _ = self.go("2026-11-03 14:00", [])
+        self.assertEqual((ok, logins, auth["token"], auth["checked"]), (False, 0, None, True))
+
+    def test_after_the_close_and_on_a_closed_day_nothing_is_contacted(self):
+        for start in ("2026-11-03 14:30", "2026-11-03 17:00", "2026-11-06 11:00"):   # the last is a Friday
+            ok, probes, logins, _, _ = self.go(start, [None])
+            self.assertEqual((ok, probes, logins), (True, 0, 0), start)
+
+    def test_no_saved_login_does_not_wait(self):
+        self.assertEqual(self.go("2026-11-03 09:45", ["down"], cred=False)[:3], (True, 0, 0))
+
+    def test_the_advice_fits_the_cause(self):
+        import unittest.mock as m
+        with m.patch.dict(day.E._AUTH, {"note": "could not reach www.tradingview.com: no DNS"}):
+            self.assertIn("no need to log in again", day.late_fix())
+        with m.patch.dict(day.E._AUTH, {"note": "TradingView did not accept the saved session"}):
+            self.assertIn("egx_data.py login", day.late_fix())
+
+    def test_the_probe_reports_a_failure(self):
+        import socket
+        import unittest.mock as m
+        with m.patch.object(day.E.urllib.request, "getproxies", return_value={}), \
+                m.patch.object(socket, "create_connection", side_effect=socket.gaierror(8, "no DNS")):
+            self.assertIn("could not reach www.tradingview.com", day.E.web_reachable())
+
+
 class Replay(unittest.TestCase):
     def test_the_whole_day(self):
         tmp = tempfile.mkdtemp()

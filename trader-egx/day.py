@@ -216,8 +216,7 @@ def watch(symbols, fetch, clock, sleep, notify, cfg, every=30, on_tick=None, sta
             # a delayed feed makes every trigger at least that old when it shows: all of them come out LATE
             said.add("delayed")
             msg = ("The prices are %d minutes late, so every trigger arrives too late to act on and is skipped. "
-                   "%s Fix: on the Mac run  python3 trader-egx/egx_data.py login  (or check  egx_data.py status)."
-                   % (late_by // 60, " ".join(E.login_lines(late_by))))
+                   "%s %s" % (late_by // 60, " ".join(E.login_lines(late_by)), late_fix()))
             say("%s Cairo  DATA LATE: %s" % (local.strftime("%H:%M"), msg))
             notify("EGX DATA %d MIN LATE" % (late_by // 60), msg, True)
         for s, e in errs.items():
@@ -417,6 +416,41 @@ def day_summary(state, done, cfg, journal=os.path.join("trader", "paper_journal.
     return ". ".join(parts) + ". " + ("REAL MONEY mode." if not cfg.get("paper", True) else "Paper mode.")
 
 
+def sign_in(clock, sleep, every=30):
+    """Sign in to TradingView once, when the internet works: at the start of the day the Mac has often just
+    woken and has no Wi-Fi yet, and a sign-in that fails then leaves the whole day on delayed prices.
+    Waiting only opens a connection (no cookie, no sign-in). Never signs in when EGX is closed for the day.
+    -> False when the session ended before the internet came back."""
+    if not E.load_cred():
+        return True   # no saved login: the delayed feed, and the usual retries, as before
+    waiting = False
+    while True:
+        local = E.to_cairo(clock())
+        sess = E.session(local.date())
+        if not sess or local >= datetime.datetime.combine(local.date(), sess[1]):
+            E.skip_login("not signed in, because EGX is closed for the day")
+            return not waiting
+        problem = E.web_reachable()
+        if not problem:
+            if waiting:
+                say("%s Cairo  the internet is back: signing in to TradingView." % local.strftime("%H:%M"))
+            E.auth_token()
+            return True
+        if not waiting:
+            waiting = True
+            say("%s Cairo  no internet yet (%s). Waiting for it before signing in to TradingView, checking every "
+                "%d seconds." % (local.strftime("%H:%M"), problem, every))
+        sleep(every)
+
+
+def late_fix():
+    """What to do about delayed prices. A sign-in that failed on the network is not a bad login."""
+    if "could not reach" in (E._AUTH["note"] or ""):
+        return ("The sign-in failed because of the internet, not your login: no need to log in again. The tool "
+                "signs in again the next time it starts.")
+    return "Fix: on the Mac run  python3 trader-egx/egx_data.py login  (or check  egx_data.py status)."
+
+
 def keep_awake():
     if sys.platform == "darwin":
         try:
@@ -467,10 +501,23 @@ def main(argv=None):
     paper_th, stopped = None, False
     watch_state, started, done = {}, [], 0
     real = not cfg.get("paper", True)
+    if not (a.offline or a.now):
+        try:
+            online = sign_in(clock, sleep)   # once, before the two threads share the connection settings
+        except KeyboardInterrupt:
+            say("Stopped. Nothing was placed.")
+            online = None
+        if not online:
+            if online is False:
+                msg = "There was no internet until EGX closed: nothing was watched today."
+                say(msg)
+                notify("EGX NO CONNECTION", msg, True)
+            if awake is not None:
+                awake.terminate()
+            return 1
     if not (a.offline or a.now or a.no_paper) and cfg.get("paper_signals", True):
         try:
             paper = _load("trader-egx", "paper")
-            E.auth_token()   # sign in once, before the two threads share the connection settings
             paper_th = paper.start_thread(cfg, notify)
         except Exception as e:   # the paper test must never stop the trading day
             say("note: paper signals are off today (%s: %s). Download trader-egx/paper.py again." % (

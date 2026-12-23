@@ -401,6 +401,26 @@ def fetch_auth_token(cred, timeout=TIMEOUT):
     return tok, user
 
 
+def web_reachable(host=WEB_HOST, timeout=10):
+    """None when a secure connection to the host opens, else the reason it does not. Only the connection
+    is tried: no page is asked for, no cookie is sent, nothing is signed in."""
+    if urllib.request.getproxies().get("https"):
+        return None   # behind a proxy a direct connection says nothing: let the request itself decide
+    import socket
+    import ssl
+    try:
+        with socket.create_connection((host, 443), timeout=timeout) as raw:
+            with ssl.create_default_context().wrap_socket(raw, server_hostname=host):
+                return None
+    except OSError as e:   # DNS, refused, timed out, and ssl.SSLError
+        return "could not reach %s: %s" % (host, e)
+
+
+def skip_login(why):
+    """Use the anonymous (delayed) feed in this program, without contacting TradingView's login at all."""
+    _AUTH.update(token=None, user=None, checked=True, note=why)
+
+
 def auth_token():
     """The token for the websocket: yours when a login is saved and still valid, else the anonymous
     (delayed) one. A failed login never stops the tools: they fall back to the delayed feed and say why."""
